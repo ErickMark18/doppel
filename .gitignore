@@ -25,3 +25,5 @@ experiments/**/data/
 # Dependencias de Helm: Argo CD las construye al renderizar
 platform/charts/*/charts/
 platform/charts/*/Chart.lock
+.coverage
+.hypothesis/

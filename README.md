@@ -14,7 +14,8 @@
 | F1 · Laboratorio local + GitOps | ✅ cerrada |
 | F2 · App de demo + «producción» simulada | ✅ cerrada |
 | **F3 · Previews por PR (sin datos de producción todavía)** | ✅ cerrada |
-| F4 – F9 | pendientes |
+| F4 · Motor de anonimización `doppel-anon` | 🚧 en curso (política y transformaciones hechas; falta el pipeline contra PostgreSQL) |
+| F5 – F9 | pendientes |
 
 ### Qué se ha probado de F3 (2026-12-10)
 
@@ -113,6 +114,8 @@ doppel/
 ├── apps/mercado/            # app de demo: FastAPI + SQLAlchemy + Alembic + Jinja2
 ├── tools/datagen/           # generador de la «producción» (Faker es_ES + COPY)
 ├── tools/preview-probe/     # mide cuánto tarda un preview en responder
+├── tools/doppel-anon/       # motor de anonimización determinista (política → transformaciones)
+├── doppel.yaml              # política de anonimización de mercado
 ├── platform/
 │   ├── bootstrap/           # k3d-config.yaml, argocd-values.yaml
 │   ├── argocd/
@@ -133,5 +136,19 @@ cd tools/datagen && uv sync && uv run pytest
 DATABASE_URL=postgresql://usuario:clave@localhost:5432/mercado uv run python -m mercado.migrate
 DATABASE_URL=… uv run datagen --scale 0.05 --reset   # --scale 1 ≈ 1 GB; misma semilla → mismos datos
 ```
+
+### Motor de anonimización (`doppel-anon`)
+
+`doppel.yaml` dice qué hacer con **cada** columna de cada tabla; una columna sin regla detiene el proceso (denegar por defecto). Las transformaciones son deterministas: se siembran con HMAC-SHA256 y una clave secreta que nunca está en el repo, así que el mismo email da el mismo email falso en `customers`, en `orders` y dentro del texto de los tickets.
+
+```bash
+cd tools/doppel-anon && uv sync && uv run pytest
+uv run doppel-anon validate --policy ../../doppel.yaml   # valida la política (código 2 si es inválida)
+uv run doppel-anon explain  --policy ../../doppel.yaml   # tabla legible de las reglas
+DOPPEL_HMAC_KEY=$(openssl rand -hex 32) \
+  uv run doppel-anon sample --policy ../../doppel.yaml customers dni 12345678Z
+```
+
+Los valores falsos siguen siendo válidos para la app: DNI/NIE con su letra, IBAN con sus dígitos de control, tarjetas que cumplen Luhn y emails siempre en `example.com/.org/.net` (RFC 2606). Es **seudonimización** en el sentido del RGPD: quien tenga la clave y el origen puede rehacer la correspondencia.
 
 > Todos los datos son **ficticios**, generados con Faker. El proyecto nunca usa datos personales reales.

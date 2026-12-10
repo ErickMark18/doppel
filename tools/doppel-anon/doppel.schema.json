@@ -1,0 +1,248 @@
+{
+  "$defs": {
+    "ColumnRule": {
+      "additionalProperties": false,
+      "description": "Regla de una columna: una transformación o un dominio compartido.",
+      "properties": {
+        "transform": {
+          "anyOf": [
+            {
+              "enum": [
+                "constant",
+                "fake.card",
+                "fake.digits",
+                "fake.dni",
+                "fake.email",
+                "fake.first_name",
+                "fake.iban_es",
+                "fake.last_name",
+                "fake.phone_es",
+                "fake.street",
+                "generalize.date",
+                "generalize.postal_code",
+                "hash",
+                "keep",
+                "noise.numeric",
+                "null",
+                "scrub.text"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transform"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dominio definido en `domains`",
+          "title": "Domain"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "unique": {
+          "default": false,
+          "description": "La columna tiene restricción UNIQUE",
+          "title": "Unique",
+          "type": "boolean"
+        }
+      },
+      "title": "ColumnRule",
+      "type": "object"
+    },
+    "Domain": {
+      "additionalProperties": false,
+      "description": "Columnas que representan «la misma cosa» y deben transformarse igual.",
+      "properties": {
+        "transform": {
+          "enum": [
+            "constant",
+            "fake.card",
+            "fake.digits",
+            "fake.dni",
+            "fake.email",
+            "fake.first_name",
+            "fake.iban_es",
+            "fake.last_name",
+            "fake.phone_es",
+            "fake.street",
+            "generalize.date",
+            "generalize.postal_code",
+            "hash",
+            "keep",
+            "noise.numeric",
+            "null",
+            "scrub.text"
+          ],
+          "title": "Transform",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "unique": {
+          "default": false,
+          "title": "Unique",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "transform"
+      ],
+      "title": "Domain",
+      "type": "object"
+    },
+    "PolicyException": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "pattern": "^[A-Za-z_][\\w$]*\\.[A-Za-z_][\\w$]*$",
+          "title": "Column",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 10,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "reason"
+      ],
+      "title": "PolicyException",
+      "type": "object"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "unknown_columns": {
+          "default": "fail",
+          "enum": [
+            "fail",
+            "warn"
+          ],
+          "title": "Unknown Columns",
+          "type": "string"
+        },
+        "hmac_key_env": {
+          "default": "DOPPEL_HMAC_KEY",
+          "pattern": "^[A-Z_][A-Z0-9_]*$",
+          "title": "Hmac Key Env",
+          "type": "string"
+        },
+        "locale": {
+          "const": "es_ES",
+          "default": "es_ES",
+          "title": "Locale",
+          "type": "string"
+        }
+      },
+      "title": "Settings",
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "rules",
+          "enum": [
+            "rules",
+            "keep_all"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "columns": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "enum": [
+                  "constant",
+                  "fake.card",
+                  "fake.digits",
+                  "fake.dni",
+                  "fake.email",
+                  "fake.first_name",
+                  "fake.iban_es",
+                  "fake.last_name",
+                  "fake.phone_es",
+                  "fake.street",
+                  "generalize.date",
+                  "generalize.postal_code",
+                  "hash",
+                  "keep",
+                  "noise.numeric",
+                  "null",
+                  "scrub.text"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/ColumnRule"
+              }
+            ]
+          },
+          "title": "Columns",
+          "type": "object"
+        }
+      },
+      "title": "Table",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "settings": {
+      "$ref": "#/$defs/Settings"
+    },
+    "domains": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Domain"
+      },
+      "title": "Domains",
+      "type": "object"
+    },
+    "tables": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Table"
+      },
+      "title": "Tables",
+      "type": "object"
+    },
+    "exceptions": {
+      "items": {
+        "$ref": "#/$defs/PolicyException"
+      },
+      "title": "Exceptions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "tables"
+  ],
+  "title": "Política de anonimización de Doppel (doppel.yaml)",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

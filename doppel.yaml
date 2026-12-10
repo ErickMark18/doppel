@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=tools/doppel-anon/doppel.schema.json
+#
+# Política de anonimización de la app mercado (especificación §7.2).
+# Cada columna de cada tabla necesita una regla: si aparece una columna nueva
+# sin regla, doppel-anon se niega a continuar (unknown_columns: fail).
+version: 1
+
+settings:
+  unknown_columns: fail
+  # La clave HMAC NUNCA va en este fichero: se lee de esta variable de entorno
+  hmac_key_env: DOPPEL_HMAC_KEY
+  locale: es_ES
+
+# Dominios: columnas que representan «la misma cosa» y deben anonimizarse igual,
+# para que sigan cruzando entre tablas (y dentro del texto libre de los tickets).
+domains:
+  email:             { transform: fake.email, unique: true }
+  person_first_name: { transform: fake.first_name }
+  person_last_name:  { transform: fake.last_name }
+  dni:               { transform: fake.dni, unique: true }
+  phone:             { transform: fake.phone_es }
+  iban:              { transform: fake.iban_es }
+  card:              { transform: fake.card }
+
+tables:
+  customers:
+    columns:
+      id: keep
+      email:      { domain: email }
+      first_name: { domain: person_first_name }
+      last_name:  { domain: person_last_name }
+      dni:        { domain: dni }
+      phone:      { domain: phone }
+      birth_date: { transform: generalize.date, params: { to: month } }
+      gender: keep
+      created_at: keep
+
+  addresses:
+    columns:
+      id: keep
+      customer_id: keep
+      street:      fake.street
+      postal_code: { transform: generalize.postal_code, params: { digits: 3 } }
+      city: keep
+      province: keep
+
+  orders:
+    columns:
+      id: keep
+      customer_id: keep
+      customer_email: { domain: email }   # ← sigue coincidiendo con customers.email
+      # Se conserva: con ruido dejaría de cuadrar con la suma de order_items y con
+      # payments.amount, y un importe no identifica a nadie.
+      total: keep
+      status: keep
+      created_at: keep
+
+  payments:
+    columns:
+      id: keep
+      order_id: keep
+      iban:       { domain: iban }
+      card_last4: { transform: fake.digits, params: { n: 4 } }
+      amount: keep
+
+  support_tickets:
+    columns:
+      id: keep
+      customer_id: keep
+      subject: scrub.text
+      body:    scrub.text
+      created_at: keep
+
+  products:
+    mode: keep_all          # catálogo: sin datos personales
+  order_items:
+    mode: keep_all
+  alembic_version:
+    mode: keep_all
+
+# Columnas cuyo nombre parece PII pero se conservan, con su justificación
+exceptions:
+  - column: addresses.city
+    reason: "Sin calle ni código postal completo, la ciudad no identifica a nadie; hace falta para probar los envíos."
+  - column: addresses.province
+    reason: "Igual que la ciudad: dato agregado necesario para las pruebas de envío y de impuestos."
+  - column: customers.gender
+    reason: "Cuasi-identificador que se mide con k-anonimato (EXP-5); se conserva para las pruebas de segmentación."

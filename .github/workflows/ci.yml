@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [apps/mercado, tools/datagen, tools/preview-probe]
+        project: [apps/mercado, tools/datagen, tools/preview-probe, tools/doppel-anon]
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -44,6 +44,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      - name: Tipos, política del repo y JSON Schema al día (doppel-anon)
+        if: matrix.project == 'tools/doppel-anon'
+        run: |
+          uv run mypy src
+          uv run doppel-anon validate --policy ../../doppel.yaml
+          uv run doppel-anon schema --output doppel.schema.json
+          git diff --exit-code doppel.schema.json
 
   integracion:
     # Migraciones reales en PostgreSQL 18, comprobación de que el modelo y las
