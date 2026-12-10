@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Buscar{% endblock %}
+{% block content %}
+<h1>Buscar clientes</h1>
+{% if q %}
+  <p class="meta">{{ resultados | length }} resultado{{ '' if resultados|length == 1 else 's' }} para «{{ q }}» (por {{ criterio }}){% if resultados|length == 50 %}; se muestran los 50 primeros{% endif %}.</p>
+  {% with clientes = resultados %}{% include "_tabla_clientes.html" %}{% endwith %}
+{% else %}
+  <p class="meta">Escribe un email, un DNI/NIE, un teléfono o parte de un nombre.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Pedidos{% endblock %}
+{% block content %}
+<h1>Pedidos</h1>
+<table>
+  <thead><tr><th>Pedido</th><th>Fecha</th><th>Email del cliente</th><th>Estado</th><th class="num">Total</th></tr></thead>
+  <tbody>
+  {% for o in pedidos %}
+    <tr>
+      <td><a href="/pedidos/{{ o.id }}">#{{ o.id }}</a></td>
+      <td>{{ o.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+      <td><a href="/clientes/{{ o.customer_id }}">{{ o.customer_email }}</a></td>
+      <td>{{ o.status }}</td>
+      <td class="num">{{ '%.2f' | format(o.total) }} €</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="vacio">No hay pedidos.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% include "_paginacion.html" %}
+{% endblock %}

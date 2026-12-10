@@ -1,0 +1,49 @@
+{{- if .Values.migrations.enabled }}
+# Migraciones de Alembic. En Argo CD es un hook de la fase Sync con wave -1:
+# se ejecuta en cada sincronización y el Deployment no se actualiza hasta que
+# termina bien.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "mercado.fullname" . }}-migrate
+  labels:
+    {{- include "mercado.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrations
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "mercado.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrations
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      containers:
+        - name: migrate
+          image: {{ include "mercado.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "mercado.migrate"]
+          env:
+            {{- include "mercado.env" . | nindent 12 }}
+            - name: MERCADO_DB_WAIT_SECONDS
+              value: {{ .Values.migrations.waitSeconds | quote }}
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- include "mercado.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

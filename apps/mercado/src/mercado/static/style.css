@@ -1,0 +1,27 @@
+:root { --fg: #1d2330; --muted: #6b7385; --line: #e3e6ec; --accent: #2457c5; --ok: #1a7f45; --ko: #b42318; --bg: #fafbfc; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+header { display: flex; gap: 1.5rem; align-items: center; padding: .75rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.marca { font-weight: 700; font-size: 1.15rem; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+.buscador { margin-left: auto; display: flex; gap: .5rem; }
+.buscador input { width: 18rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+button { padding: .4rem .9rem; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+main { max-width: 72rem; margin: 0 auto; padding: 1.5rem; }
+a { color: var(--accent); }
+h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .75rem; }
+h2 small { color: var(--muted); font-weight: 400; font-size: .85rem; }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
+th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: #f4f6f9; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.vacio, .meta { color: var(--muted); }
+.ficha dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.5rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin: 0; }
+.ficha dt { color: var(--muted); }
+.ficha dd { margin: 0; }
+.ok { color: var(--ok); }
+.ko { color: var(--ko); }
+.paginacion { display: flex; gap: 1rem; justify-content: center; margin: 1rem 0; color: var(--muted); }
+.ticket { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; margin: 0; padding: 1rem 1.25rem; }
+footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 2rem 1rem; }

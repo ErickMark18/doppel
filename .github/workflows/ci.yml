@@ -1,0 +1,116 @@
+# CI de Doppel: tests y construcción de imágenes en cada commit (DoD de F2).
+#
+# Las imágenes se etiquetan con el SHA del commit. En un PR es el head.sha
+# (el último commit de la rama), no el merge commit temporal de GITHUB_SHA:
+# es el mismo SHA que verá el generador de PRs de Argo CD en F3.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  REGISTRY: ghcr.io/erickmark18/doppel
+
+jobs:
+  test:
+    name: test (${{ matrix.project }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [apps/mercado, tools/datagen]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: ${{ matrix.project }}
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  integracion:
+    # Migraciones reales en PostgreSQL 18, comprobación de que el modelo y las
+    # migraciones coinciden (alembic check) y una carga pequeña de datagen.
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.7-trixie
+        env:
+          POSTGRES_USER: mercado
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: mercado
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://mercado:ci@localhost:5432/mercado
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Migraciones
+        working-directory: apps/mercado
+        run: |
+          uv sync --frozen --no-dev
+          uv run --no-dev python -m mercado.migrate
+          uv run --no-dev alembic check
+      - name: datagen (escala 0,01)
+        working-directory: tools/datagen
+        run: |
+          uv sync --frozen --no-dev
+          uv run --no-dev datagen --scale 0.01
+          uv run --no-dev datagen --scale 0.01 --if-empty
+
+  build:
+    name: build (${{ matrix.image }})
+    needs: [test, integracion]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: mercado
+            context: apps/mercado
+          - image: datagen
+            context: tools/datagen
+    env:
+      # Los PRs desde forks no reciben permisos de escritura: se construye sin publicar
+      PUSH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          # El laboratorio corre en un Mac con Apple Silicon (arm64); la nube, en amd64
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ env.REGISTRY }}/${{ matrix.image }}:${{ env.SHA }}
+          build-args: MERCADO_VERSION=${{ env.SHA }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

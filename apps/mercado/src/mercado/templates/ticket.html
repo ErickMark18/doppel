@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ t.id }}{% endblock %}
+{% block content %}
+<h1>Ticket #{{ t.id }}: {{ t.subject }}</h1>
+<p class="meta">Abierto por <a href="/clientes/{{ t.customer.id }}">{{ t.customer.full_name }}</a> el {{ t.created_at.strftime('%d/%m/%Y %H:%M') }}</p>
+<blockquote class="ticket">{{ t.body }}</blockquote>
+{% endblock %}

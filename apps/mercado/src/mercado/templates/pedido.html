@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Pedido #{{ o.id }}{% endblock %}
+{% block content %}
+<h1>Pedido #{{ o.id }}</h1>
+<section class="ficha">
+  <dl>
+    <dt>Cliente</dt><dd><a href="/clientes/{{ o.customer.id }}">{{ o.customer.full_name }}</a></dd>
+    <dt>Email del pedido</dt>
+    <dd>{{ o.customer_email }}
+      {% if o.customer_email == o.customer.email %}<span class="ok" title="Coincide con el email del cliente">✔ coincide con el cliente</span>
+      {% else %}<span class="ko" title="No coincide con el email del cliente">✖ no coincide con el cliente</span>{% endif %}
+    </dd>
+    <dt>Fecha</dt><dd>{{ o.created_at.strftime('%d/%m/%Y %H:%M') }}</dd>
+    <dt>Estado</dt><dd>{{ o.status }}</dd>
+    <dt>Total</dt><dd>{{ '%.2f' | format(o.total) }} €</dd>
+    <dt>Pago</dt>
+    <dd>
+      {% if not o.payment %}—
+      {% elif o.payment.iban %}{{ o.payment.iban }} <span class="{{ 'ok' if iban_valido(o.payment.iban) else 'ko' }}">{{ '✔' if iban_valido(o.payment.iban) else '✖' }}</span> · {{ '%.2f' | format(o.payment.amount) }} €
+      {% else %}Tarjeta ···· {{ o.payment.card_last4 }} · {{ '%.2f' | format(o.payment.amount) }} €{% endif %}
+    </dd>
+  </dl>
+</section>
+<h2>Líneas</h2>
+<table>
+  <thead><tr><th>SKU</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Subtotal</th></tr></thead>
+  <tbody>
+  {% for i in o.items %}
+    <tr>
+      <td>{{ i.product.sku }}</td>
+      <td>{{ i.product.name }}</td>
+      <td class="num">{{ i.quantity }}</td>
+      <td class="num">{{ '%.2f' | format(i.unit_price) }} €</td>
+      <td class="num">{{ '%.2f' | format(i.unit_price * i.quantity) }} €</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="vacio">Sin líneas.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -106,6 +106,9 @@ check-versions: ## Comprueba que versions.env y los manifiestos coinciden
 	@grep -q "targetRevision: $(CERT_MANAGER_CHART_VERSION)$$" platform/argocd/apps/cert-manager.yaml || { echo "✖ cert-manager"; exit 1; }
 	@grep -q "targetRevision: $(SEALED_SECRETS_CHART_VERSION)$$" platform/argocd/apps/sealed-secrets.yaml || { echo "✖ sealed-secrets"; exit 1; }
 	@grep -q "targetRevision: $(KUBE_PROMETHEUS_STACK_CHART_VERSION)$$" platform/argocd/apps/kube-prometheus-stack.yaml || { echo "✖ kube-prometheus-stack"; exit 1; }
+	@grep -q "targetRevision: $(CLOUDNATIVE_PG_CHART_VERSION)$$" platform/argocd/apps/cloudnative-pg.yaml || { echo "✖ cloudnative-pg"; exit 1; }
+	@for f in apps/mercado/Dockerfile tools/datagen/Dockerfile; do \
+	  grep -q "FROM $(PYTHON_IMAGE) " $$f && grep -q "FROM $(UV_IMAGE) " $$f || { echo "✖ imágenes base de $$f"; exit 1; }; done
 	@echo "✔ Versiones coherentes"
 
 .PHONY: check-tools

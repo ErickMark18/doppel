@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% macro check(ok) %}<span class="{{ 'ok' if ok else 'ko' }}" title="{{ 'Válido' if ok else 'No válido' }}">{{ '✔' if ok else '✖' }}</span>{% endmacro %}
+{% block title %}{{ c.full_name }}{% endblock %}
+{% block content %}
+<h1>{{ c.full_name }}</h1>
+<section class="ficha">
+  <dl>
+    <dt>Email</dt><dd>{{ c.email }}</dd>
+    <dt>DNI/NIE</dt><dd>{{ c.dni }} {{ check(dni_valido(c.dni)) }}</dd>
+    <dt>Teléfono</dt><dd>{% if c.phone %}{{ c.phone }} {{ check(telefono_valido(c.phone)) }}{% else %}—{% endif %}</dd>
+    <dt>Fecha de nacimiento</dt><dd>{{ c.birth_date or '—' }}</dd>
+    <dt>Género</dt><dd>{{ c.gender or '—' }}</dd>
+    <dt>Cliente desde</dt><dd>{{ c.created_at.strftime('%d/%m/%Y') }}</dd>
+  </dl>
+</section>
+
+<h2>Direcciones</h2>
+<ul class="direcciones">
+{% for a in c.addresses %}
+  <li>{{ a.street }}, {{ a.postal_code }} {{ a.city }} ({{ a.province }})</li>
+{% else %}
+  <li class="vacio">Sin direcciones.</li>
+{% endfor %}
+</ul>
+
+<h2>Pedidos <small>({{ num_pedidos }}{% if num_pedidos > pedidos|length %}, se muestran los {{ pedidos|length }} últimos{% endif %})</small></h2>
+<table>
+  <thead><tr><th>Pedido</th><th>Fecha</th><th>Estado</th><th class="num">Total</th><th>Pago</th></tr></thead>
+  <tbody>
+  {% for o in pedidos %}
+    <tr>
+      <td><a href="/pedidos/{{ o.id }}">#{{ o.id }}</a></td>
+      <td>{{ o.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+      <td>{{ o.status }}</td>
+      <td class="num">{{ '%.2f' | format(o.total) }} €</td>
+      <td>{% if o.payment and o.payment.iban %}IBAN {{ check(iban_valido(o.payment.iban)) }}{% elif o.payment and o.payment.card_last4 %}Tarjeta ···· {{ o.payment.card_last4 }}{% else %}—{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="vacio">Sin pedidos.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Tickets de soporte</h2>
+<ul>
+{% for t in c.tickets %}
+  <li><a href="/tickets/{{ t.id }}">{{ t.subject }}</a> · {{ t.created_at.strftime('%d/%m/%Y') }}</li>
+{% else %}
+  <li class="vacio">Sin tickets.</li>
+{% endfor %}
+</ul>
+{% endblock %}

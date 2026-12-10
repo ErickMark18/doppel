@@ -1,0 +1,16 @@
+<table>
+  <thead><tr><th>ID</th><th>Nombre</th><th>Email</th><th>DNI/NIE</th><th>Teléfono</th></tr></thead>
+  <tbody>
+  {% for c in clientes %}
+    <tr>
+      <td><a href="/clientes/{{ c.id }}">{{ c.id }}</a></td>
+      <td><a href="/clientes/{{ c.id }}">{{ c.full_name }}</a></td>
+      <td>{{ c.email }}</td>
+      <td>{{ c.dni }}</td>
+      <td>{{ c.phone or '—' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="vacio">No hay clientes.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

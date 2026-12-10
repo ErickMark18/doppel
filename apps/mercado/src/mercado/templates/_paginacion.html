@@ -1,0 +1,5 @@
+<nav class="paginacion">
+  {% if pagina > 1 %}<a href="?pagina={{ pagina - 1 }}">← Anterior</a>{% endif %}
+  <span>Página {{ pagina }}</span>
+  {% if hay_mas %}<a href="?pagina={{ pagina + 1 }}">Siguiente →</a>{% endif %}
+</nav>

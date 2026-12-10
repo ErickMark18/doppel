@@ -1,0 +1,41 @@
+# Valores por defecto del chart de mercado. Cada entorno (prod-sim, previews)
+# sobrescribe al menos image.tag, database e ingress.host.
+
+image:
+  repository: ghcr.io/erickmark18/doppel/mercado
+  # Obligatorio: SHA del commit que construyó la imagen. Nunca "latest".
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+replicaCount: 1
+
+# Nombre visible del entorno (aparece en el pie de la web)
+entorno: local
+
+database:
+  # Secret con la URL de conexión. CloudNativePG crea <cluster>-app con la clave "uri".
+  existingSecret: ""
+  urlKey: uri
+
+migrations:
+  enabled: true
+  # Segundos que el Job espera a que la base de datos responda
+  waitSeconds: 600
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 192Mi }
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  className: traefik
+  host: mercado.127.0.0.1.nip.io
+  annotations: {}
