@@ -30,7 +30,12 @@ check_http() {
   if [[ "$code" =~ ^(200|301|302)$ ]]; then ok "$name → $url ($code)"; else bad "$name → $url (HTTP $code)"; fi
 }
 check_http "Argo CD" "http://argocd.127.0.0.1.nip.io/healthz"
-check_http "Grafana" "http://grafana.127.0.0.1.nip.io/api/health"
+# Grafana puede estar apagado para ahorrar memoria (ver kube-prometheus-stack.yaml)
+if k -n observability get deployment kube-prometheus-stack-grafana >/dev/null 2>&1; then
+  check_http "Grafana" "http://grafana.127.0.0.1.nip.io/api/health"
+else
+  ok "Grafana apagado a propósito (grafana.enabled=false)"
+fi
 
 echo "Prometheus:"
 # Consulta a través del proxy del API server (la imagen de Prometheus no trae wget/curl)

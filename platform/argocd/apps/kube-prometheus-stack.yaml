@@ -56,6 +56,11 @@ spec:
             limits: { memory: 64Mi }
 
         grafana:
+          # APAGADO durante F2–F6 para ahorrar ~0,6 GB: el Mac de 8 GB llegó a
+          # 10 GB de swap y el API server dejó de responder. Prometheus sigue
+          # recogiendo métricas. Volver a encenderlo (true) en F7, para el
+          # dashboard «Doppel».
+          enabled: false
           # La contraseña de admin la genera el chart en el Secret
           # kube-prometheus-stack-grafana (make grafana-password)
           ingress:
