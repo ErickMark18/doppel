@@ -22,7 +22,7 @@ Es la implementación de la **Propuesta C** de `../propuestas-tfg-cloud-devops.m
 - ✅ `make smoke`: tres apps `Synced/Healthy`, Argo CD y Grafana responden por `*.127.0.0.1.nip.io`, 15 targets de Prometheus activos y Sealed Secrets operativo.
 - ✅ La clave de Sealed Secrets sobrevive a la reconstrucción: `make down` la guarda y el bootstrap la restaura (mismo certificado antes y después).
 - ✅ `make validate` (kubeconform + `helm template`) y `make check-versions` pasan.
-- ⏳ El modo GitOps (`DOPPEL_REPO_URL`) está implementado, pero no se ha probado: falta el token de solo lectura para el repo privado de GitHub.
+- ✅ Modo GitOps: la Application `root` lee `platform/argocd/apps/` desde este repositorio de GitHub y todas las apps quedan `Synced/Healthy`.
 - Memoria en reposo: el contenedor del nodo ocupa ~3,9 GB de los 6 GB de Docker.
 
 ---
@@ -52,7 +52,7 @@ make help      # todo lo demás
 
 > Si `*.nip.io` no resuelve, tu router o DNS bloquea las respuestas que apuntan a `127.0.0.1` (protección *DNS rebinding*). Usa otro DNS (p. ej. 1.1.1.1) o añade las entradas a `/etc/hosts`.
 
-**Modo GitOps** (repo privado: antes registra un token de solo lectura con `scripts/connect-repo.sh`):
+**Modo GitOps** (Argo CD sigue la rama `main` de este repositorio; si trabajas con un fork privado, registra antes un token de solo lectura con `scripts/connect-repo.sh`):
 
 ```bash
 make bootstrap DOPPEL_REPO_URL=https://github.com/ErickMark18/doppel.git

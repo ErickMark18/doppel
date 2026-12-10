@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Registra el repositorio privado de Doppel (GitHub) en Argo CD.
+# Registra en Argo CD un repositorio PRIVADO de Doppel (p. ej. un fork).
+# El repositorio oficial es público y no lo necesita.
 #
 # Usa un *fine-grained personal access token* de GitHub:
 #   GitHub → Settings → Developer settings → Fine-grained tokens
