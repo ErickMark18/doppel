@@ -12,8 +12,22 @@
 |---|---|
 | F0 · Preparación | ⏳ en curso (estado del arte, anteproyecto) |
 | F1 · Laboratorio local + GitOps | ✅ cerrada |
-| **F2 · App de demo + «producción» simulada** | ✅ cerrada |
-| F3 – F9 | pendientes |
+| F2 · App de demo + «producción» simulada | ✅ cerrada |
+| **F3 · Previews por PR (sin datos de producción todavía)** | ✅ cerrada |
+| F4 – F9 | pendientes |
+
+### Qué se ha probado de F3 (2026-12-10)
+
+- ✅ **3 PRs abiertos a la vez → 3 URLs** (`http://pr-N.preview.127.0.0.1.nip.io`), cada una con el código de su rama.
+- ✅ **163–171 s** desde que se abre el PR hasta que su URL responde 200, con CI incluido (`doppel_preview_ready_seconds`, publicado en el Pushgateway).
+- ✅ Cada PR muestra en GitHub su despliegue (environment `preview-pr-N`) y un comentario con la URL.
+- ✅ **Aislamiento:** desde un preview solo se llega a su propia base de datos; `prod-sim`, los demás previews e Internet están bloqueados (NetworkPolicies). Namespaces con Pod Security `restricted`, ResourceQuota y LimitRange.
+- ✅ **Destrucción:** al cerrar los 3 PRs, en 2 min 12 s no queda ninguna Application, namespace, PVC ni PV (`make previews-clean-check`), y los despliegues de GitHub pasan a `inactive`.
+- Memoria: el nodo pasa de ~3,6 GB a ~4,1 GB con tres previews abiertos.
+
+### Cómo pedir un preview
+
+Abre un PR contra `main` con la etiqueta **`preview`** (o añádesela después). En unos 3 minutos aparece un comentario con la URL. Al cerrarlo, fusionarlo o quitarle la etiqueta, el entorno se destruye solo. `make previews` lista los previews activos y sus tiempos.
 
 ### Qué se ha probado de F2 (2026-12-10)
 
@@ -95,17 +109,19 @@ flowchart LR
 doppel/
 ├── Makefile                 # punto de entrada (make help)
 ├── versions.env             # versiones fijadas
-├── .github/workflows/ci.yml # tests + imágenes en ghcr.io etiquetadas con el SHA
+├── .github/workflows/       # ci.yml (tests, imágenes, anuncio del preview) y pr-closed.yml
 ├── apps/mercado/            # app de demo: FastAPI + SQLAlchemy + Alembic + Jinja2
 ├── tools/datagen/           # generador de la «producción» (Faker es_ES + COPY)
+├── tools/preview-probe/     # mide cuánto tarda un preview en responder
 ├── platform/
 │   ├── bootstrap/           # k3d-config.yaml, argocd-values.yaml
 │   ├── argocd/
 │   │   ├── root.yaml        # Application raíz (app-of-apps)
-│   │   └── apps/            # plataforma + cloudnative-pg, prod-sim y mercado-prod-sim
+│   │   └── apps/            # plataforma, prod-sim y el ApplicationSet de previews
 │   ├── charts/mercado/      # chart de la app (Deployment, Service, Ingress, Job de migraciones)
+│   ├── charts/preview/      # un preview: namespace aislado + mercado + BD temporal + sonda
 │   └── envs/prod-sim/       # Cluster de CloudNativePG + Job de datagen
-└── scripts/                 # bootstrap.sh, connect-repo.sh, smoke-test.sh
+└── scripts/                 # bootstrap, smoke test y comprobación de limpieza de previews
 ```
 
 ### Desarrollo de la app y del generador
