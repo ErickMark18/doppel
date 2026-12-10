@@ -23,6 +23,8 @@ spec:
           limits: { memory: 64Mi }
         serviceMonitor:
           enabled: true
+          # Por defecto el chart lo crea en «monitoring», que aquí no existe
+          namespace: observability
           # Respetar las etiquetas pr/technique que publica la sonda
           honorLabels: true
   destination:
