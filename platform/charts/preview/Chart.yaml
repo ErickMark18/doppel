@@ -1,0 +1,10 @@
+apiVersion: v2
+name: preview
+description: Preview efímero de un Pull Request de Doppel (namespace aislado + mercado + BD)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: mercado
+    version: 0.1.0
+    repository: file://../mercado

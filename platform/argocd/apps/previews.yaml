@@ -1,0 +1,88 @@
+# Previews por Pull Request (F3).
+#
+# El ApplicationSet consulta la API de GitHub cada 2 minutos y crea una
+# Application pr-<N> por cada PR abierto con la etiqueta «preview». Al cerrar
+# el PR, o quitarle la etiqueta, la Application se borra y con ella el
+# namespace pr-<N> entero.
+#
+# Sin token: el repositorio es público y basta el límite anónimo de la API de
+# GitHub (60 peticiones/hora por IP; esto usa 30). Ver ADR-014.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: previews
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: Previews efímeros por PR (especificación §4.3)
+  sourceRepos:
+    - https://github.com/ErickMark18/doppel.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: pr-*
+  # De ámbito de clúster, solo su propio Namespace: nada de ClusterRole,
+  # ClusterRoleBinding, CRDs, PersistentVolumes…
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+  namespaceResourceWhitelist:
+    - { group: "", kind: Secret }
+    - { group: "", kind: Service }
+    - { group: "", kind: ConfigMap }
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+    - { group: apps, kind: Deployment }
+    - { group: batch, kind: Job }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: previews
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        github:
+          owner: ErickMark18
+          repo: doppel
+          labels: [preview]
+        requeueAfterSeconds: 120
+  template:
+    metadata:
+      name: "pr-{{ .number }}"
+      labels:
+        doppel.dev/preview: "true"
+        doppel.dev/pr: "{{ .number }}"
+      finalizers: [resources-finalizer.argocd.argoproj.io]
+    spec:
+      project: previews
+      source:
+        repoURL: https://github.com/ErickMark18/doppel.git
+        targetRevision: "{{ .head_sha }}"
+        path: platform/charts/preview
+        helm:
+          releaseName: "pr-{{ .number }}"
+          valuesObject:
+            pr: "{{ .number }}"
+            headSha: "{{ .head_sha }}"
+            host: "pr-{{ .number }}.preview.127.0.0.1.nip.io"
+            mercado:
+              entorno: "pr-{{ .number }} ({{ .branch_slug }})"
+              image:
+                tag: "{{ .head_sha }}"
+              ingress:
+                host: "pr-{{ .number }}.preview.127.0.0.1.nip.io"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "pr-{{ .number }}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        # El chart crea su propio Namespace con etiquetas y Pod Security
+        syncOptions: [CreateNamespace=false, ServerSideApply=true]
+        retry:
+          # La imagen puede no existir todavía (CI en curso): se reintenta
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

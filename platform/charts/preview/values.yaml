@@ -1,0 +1,62 @@
+# Valores del preview. El ApplicationSet (platform/argocd/apps/previews.yaml)
+# rellena pr, headSha, host y los de mercado por cada PR.
+
+# Número del PR (namespace pr-<pr>)
+pr: ""
+# SHA del último commit del PR: imagen de mercado, datagen y la sonda
+headSha: ""
+host: ""
+githubRepository: ErickMark18/doppel
+
+registry: ghcr.io/erickmark18/doppel
+
+# Aislamiento (especificación §8.1)
+quota:
+  requests.cpu: "1"
+  requests.memory: 1Gi
+  limits.cpu: "2"
+  limits.memory: 2Gi
+  pods: "10"
+  # Sin disco propio: la BD temporal usa emptyDir
+  persistentvolumeclaims: "0"
+
+limitRange:
+  default: { cpu: 500m, memory: 256Mi }
+  defaultRequest: { cpu: 25m, memory: 64Mi }
+
+# BD temporal de F3: PostgreSQL efímero dentro del namespace, sin disco
+# persistente. En F5 se sustituye por un clon de la golden en preview-pg.
+database:
+  image: postgres:18.7-trixie
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 192Mi }
+
+# Datos semilla mínimos (unos 500 clientes) con datagen
+seed:
+  enabled: true
+  scale: "0.002"
+  resources:
+    requests: { cpu: 100m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+# Sonda que mide doppel_preview_ready_seconds (tarea 3.7)
+probe:
+  enabled: true
+  technique: empty
+  pushgatewayUrl: http://prometheus-pushgateway.observability.svc:9091
+  timeoutSeconds: 900
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+# Subchart de la app. fullnameOverride fija los nombres (Service "mercado").
+mercado:
+  fullnameOverride: mercado
+  database:
+    existingSecret: db-credentials
+  migrations:
+    waitSeconds: 600
+  resources:
+    requests: { cpu: 25m, memory: 80Mi }
+    limits: { memory: 192Mi }

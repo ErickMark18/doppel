@@ -1,0 +1,36 @@
+# Prometheus Pushgateway: recibe las métricas de los Jobs efímeros (la sonda
+# de los previews y, más adelante, golden-refresh y janitor), que no viven lo
+# bastante para que Prometheus los raspe.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus-pushgateway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-pushgateway
+    targetRevision: 3.11.2
+    helm:
+      valuesObject:
+        fullnameOverride: prometheus-pushgateway
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits: { memory: 64Mi }
+        serviceMonitor:
+          enabled: true
+          # Respetar las etiquetas pr/technique que publica la sonda
+          honorLabels: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [ServerSideApply=true]
+    retry:
+      limit: 5
+      backoff: { duration: 20s, factor: 2, maxDuration: 3m }

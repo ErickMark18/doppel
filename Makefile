@@ -57,7 +57,7 @@ wait: ## Espera a que todas las Applications estén Synced/Healthy (máx. 15 min
 	done; echo "✖ Tiempo agotado"; $(MAKE) --no-print-directory status; exit 1
 
 .PHONY: smoke
-smoke: ## Comprueba la Definición de Hecho de la Fase 1
+smoke: ## Comprueba las Definiciones de Hecho de las fases 1 y 2
 	./scripts/smoke-test.sh
 
 .PHONY: urls
@@ -77,6 +77,21 @@ grafana-password: ## Contraseña del usuario admin de Grafana
 .PHONY: prometheus
 prometheus: ## Port-forward a la UI de Prometheus
 	$(KUBECTL) -n observability port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+
+##@ Previews (F3)
+
+.PHONY: previews
+previews: ## Lista los previews: Applications pr-*, namespaces y tiempos de disponibilidad
+	@echo "Applications:"; $(KUBECTL) -n argocd get applications -l doppel.dev/preview=true \
+	  -o custom-columns='APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,SHA:.spec.source.targetRevision' 2>/dev/null || true
+	@echo; echo "Namespaces:"; $(KUBECTL) get namespaces -l doppel.dev/preview=true 2>/dev/null || true
+	@echo; echo "doppel_preview_ready_seconds (Pushgateway):"; \
+	  $(KUBECTL) get --raw /api/v1/namespaces/observability/services/prometheus-pushgateway:9091/proxy/metrics 2>/dev/null \
+	  | grep '^doppel_preview_ready_seconds' || echo "  (sin datos)"
+
+.PHONY: previews-clean-check
+previews-clean-check: ## Comprueba que no queda NADA de previews cerrados (tarea 3.6)
+	./scripts/previews-clean-check.sh
 
 ##@ Secretos
 
@@ -105,6 +120,11 @@ validate: ## Valida los manifiestos (YAML + esquemas, incluidos CRDs de Argo CD)
 	  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 	  platform/envs/
 	helm lint platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate
+	helm dependency update platform/charts/preview >/dev/null
+	helm lint platform/charts/preview --set pr=1 --set headSha=validate --set host=pr-1.example \
+	  --set mercado.image.tag=validate --set mercado.ingress.host=pr-1.example
+	helm template pr-1 platform/charts/preview -n pr-1 --set pr=1 --set headSha=validate --set host=pr-1.example \
+	  --set mercado.image.tag=validate --set mercado.ingress.host=pr-1.example | kubeconform -strict -summary -
 	helm template mercado platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate \
 	  | kubeconform -strict -summary -
 
@@ -114,8 +134,10 @@ check-versions: ## Comprueba que versions.env y los manifiestos coinciden
 	@grep -q "targetRevision: $(SEALED_SECRETS_CHART_VERSION)$$" platform/argocd/apps/sealed-secrets.yaml || { echo "✖ sealed-secrets"; exit 1; }
 	@grep -q "targetRevision: $(KUBE_PROMETHEUS_STACK_CHART_VERSION)$$" platform/argocd/apps/kube-prometheus-stack.yaml || { echo "✖ kube-prometheus-stack"; exit 1; }
 	@grep -q "targetRevision: $(CLOUDNATIVE_PG_CHART_VERSION)$$" platform/argocd/apps/cloudnative-pg.yaml || { echo "✖ cloudnative-pg"; exit 1; }
+	@grep -q "targetRevision: $(PUSHGATEWAY_CHART_VERSION)$$" platform/argocd/apps/pushgateway.yaml || { echo "✖ prometheus-pushgateway"; exit 1; }
+	@grep -q "image: $(PREVIEW_POSTGRES_IMAGE)$$" platform/charts/preview/values.yaml || { echo "✖ imagen de PostgreSQL de los previews"; exit 1; }
 	@grep -q "imageName: $(POSTGRES_IMAGE)$$" platform/envs/prod-sim/cluster.yaml || { echo "✖ imagen de PostgreSQL de prod-sim"; exit 1; }
-	@for f in apps/mercado/Dockerfile tools/datagen/Dockerfile; do \
+	@for f in apps/mercado/Dockerfile tools/datagen/Dockerfile tools/preview-probe/Dockerfile; do \
 	  grep -q "FROM $(PYTHON_IMAGE) " $$f && grep -q "FROM $(UV_IMAGE) " $$f || { echo "✖ imágenes base de $$f"; exit 1; }; done
 	@echo "✔ Versiones coherentes"
 

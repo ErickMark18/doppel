@@ -1,4 +1,5 @@
-# CI de Doppel: tests y construcción de imágenes en cada commit (DoD de F2).
+# CI de Doppel: tests y construcción de imágenes en cada commit (DoD de F2) y,
+# en los PRs con la etiqueta «preview», el anuncio de su URL (F3).
 #
 # Las imágenes se etiquetan con el SHA del commit. En un PR es el head.sha
 # (el último commit de la rama), no el merge commit temporal de GITHUB_SHA:
@@ -9,6 +10,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # labeled: al poner la etiqueta «preview» a un PR ya abierto se anuncia su URL
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -28,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [apps/mercado, tools/datagen]
+        project: [apps/mercado, tools/datagen, tools/preview-probe]
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -88,6 +91,8 @@ jobs:
             context: apps/mercado
           - image: datagen
             context: tools/datagen
+          - image: preview-probe
+            context: tools/preview-probe
     env:
       # Los PRs desde forks no reciben permisos de escritura: se construye sin publicar
       PUSH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -114,3 +119,39 @@ jobs:
             org.opencontainers.image.revision=${{ env.SHA }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  announce:
+    # Muestra el preview en el PR: un despliegue en el environment preview-pr-N
+    # (GitHub lo enseña en la línea de tiempo con el botón «View deployment») y un
+    # comentario con la URL. El preview lo crea Argo CD por su cuenta; esto solo
+    # lo anuncia cuando la imagen ya existe.
+    if: >-
+      github.event_name == 'pull_request'
+      && contains(github.event.pull_request.labels.*.name, 'preview')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+      deployments: write
+    environment:
+      name: preview-pr-${{ github.event.number }}
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - id: url
+        env:
+          # Variable del repositorio para la nube (F8); en local, nip.io
+          DOMAIN: ${{ vars.PREVIEW_DOMAIN || '127.0.0.1.nip.io' }}
+        run: echo "url=http://pr-${{ github.event.number }}.preview.${DOMAIN}" >> "$GITHUB_OUTPUT"
+      - name: Comentar la URL en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: |
+            🔍 **Preview:** ${{ steps.url.outputs.url }}
+
+            Commit `${{ env.SHA }}` · Argo CD lo despliega en el namespace `pr-${{ github.event.number }}` en un par de minutos.
+            Se destruye al cerrar el PR o al quitarle la etiqueta `preview`.
+        run: |
+          gh pr comment ${{ github.event.number }} -R "$GITHUB_REPOSITORY" --edit-last --body "$BODY" \
+            || gh pr comment ${{ github.event.number }} -R "$GITHUB_REPOSITORY" --body "$BODY"

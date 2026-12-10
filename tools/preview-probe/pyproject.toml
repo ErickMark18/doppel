@@ -1,0 +1,33 @@
+[project]
+name = "preview-probe"
+version = "0.1.0"
+description = "Mide cuánto tarda un preview de Doppel en responder (doppel_preview_ready_seconds)"
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+preview-probe = "preview_probe.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/preview_probe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

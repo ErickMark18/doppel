@@ -1,0 +1,40 @@
+# Al cerrar o fusionar un PR, Argo CD destruye su preview por su cuenta (el
+# ApplicationSet deja de verlo). Este workflow limpia el lado de GitHub: marca
+# como inactivos los despliegues del environment preview-pr-N, para que el PR
+# deje de enseñar un enlace que ya no funciona.
+#
+# Borrar el environment entero exige permisos de administración, que el
+# GITHUB_TOKEN no tiene. Si se define el secreto PREVIEW_ADMIN_TOKEN (token con
+# «Administration: write» sobre este repo), también se borra.
+name: pr-closed
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  deployments: write
+
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    env:
+      ENVIRONMENT: preview-pr-${{ github.event.number }}
+      HAS_ADMIN_TOKEN: ${{ secrets.PREVIEW_ADMIN_TOKEN != '' }}
+    steps:
+      - name: Marcar los despliegues como inactivos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$ENVIRONMENT" --paginate --jq '.[].id')
+          [ -z "$ids" ] && echo "No hay despliegues en $ENVIRONMENT"
+          for id in $ids; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive >/dev/null
+            echo "Despliegue $id → inactive"
+          done
+      - name: Borrar el environment (opcional)
+        if: env.HAS_ADMIN_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PREVIEW_ADMIN_TOKEN }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" && echo "Environment $ENVIRONMENT borrado"

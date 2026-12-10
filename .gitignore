@@ -21,3 +21,7 @@ experiments/**/data/
 
 # Sistema
 .DS_Store
+
+# Dependencias de Helm: Argo CD las construye al renderizar
+platform/charts/*/charts/
+platform/charts/*/Chart.lock

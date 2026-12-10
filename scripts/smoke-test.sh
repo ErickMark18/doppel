@@ -11,7 +11,7 @@ ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31m✖\033[0m %s\n' "$*"; fail=1; }
 
 echo "Applications de Argo CD:"
-expected=(cert-manager sealed-secrets kube-prometheus-stack cloudnative-pg prod-sim mercado-prod-sim)
+expected=(cert-manager sealed-secrets kube-prometheus-stack prometheus-pushgateway cloudnative-pg prod-sim mercado-prod-sim)
 for app in "${expected[@]}"; do
   sync=$(k -n argocd get application "$app" -o jsonpath='{.status.sync.status}' 2>/dev/null)
   health=$(k -n argocd get application "$app" -o jsonpath='{.status.health.status}' 2>/dev/null)

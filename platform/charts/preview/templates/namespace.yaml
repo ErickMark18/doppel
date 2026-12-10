@@ -1,0 +1,14 @@
+# El chart crea su propio Namespace (CreateNamespace=false en el ApplicationSet)
+# para ponerle etiquetas. Al borrar la Application, Argo CD lo elimina y con él
+# todo lo que contiene.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  labels:
+    {{- include "preview.labels" . | nindent 4 }}
+    # Pod Security «restricted»: sin root, sin privilegios ni capacidades
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
