@@ -1,0 +1,23 @@
+# Application raíz (patrón app-of-apps).
+# Se aplica UNA vez en el bootstrap; a partir de ahí, todo lo que haya en
+# platform/argocd/apps/ lo instala y reconcilia Argo CD desde git.
+# ${DOPPEL_REPO_URL} y ${DOPPEL_REPO_REVISION} los sustituye scripts/bootstrap.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: ${DOPPEL_REPO_URL}
+    targetRevision: ${DOPPEL_REPO_REVISION}
+    path: platform/argocd/apps
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

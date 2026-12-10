@@ -1,0 +1,85 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"   # sus CRDs (ServiceMonitor) los usan los demás charts
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 94.7.1
+    helm:
+      valuesObject:
+        # Perfil ligero para portátil
+        alertmanager:
+          enabled: false
+
+        # k3s ejecuta estos componentes dentro de un único proceso y no los
+        # expone como el chart espera: desactivarlos evita targets caídos.
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeProxy: { enabled: false }
+        kubeEtcd: { enabled: false }
+
+        prometheus:
+          prometheusSpec:
+            retention: 3d
+            retentionSize: 2GB
+            scrapeInterval: 30s
+            # Recoger TODOS los ServiceMonitor/PodMonitor/reglas del clúster,
+            # no solo los de este release (los de Doppel llegarán en fases futuras)
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            resources:
+              requests: { cpu: 100m, memory: 400Mi }
+              limits: { memory: 1Gi }
+
+        prometheusOperator:
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
+
+        kube-state-metrics:
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+
+        prometheus-node-exporter:
+          resources:
+            requests: { cpu: 10m, memory: 24Mi }
+            limits: { memory: 64Mi }
+
+        grafana:
+          # La contraseña de admin la genera el chart en el Secret
+          # kube-prometheus-stack-grafana (make grafana-password)
+          ingress:
+            enabled: true
+            ingressClassName: traefik
+            hosts: [grafana.127.0.0.1.nip.io]
+          # Grafana 13 supera los 256Mi al arrancar (OOMKilled, exit 137)
+          resources:
+            requests: { cpu: 25m, memory: 192Mi }
+            limits: { memory: 512Mi }
+          sidecar:
+            dashboards:
+              # Cualquier ConfigMap con esta etiqueta, en cualquier namespace,
+              # se carga como dashboard (lo usaremos para el dashboard "Doppel")
+              label: grafana_dashboard
+              searchNamespace: ALL
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    # ServerSideApply: los CRDs del operador superan el límite de tamaño
+    # de la anotación last-applied-configuration del apply clásico
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    retry:
+      limit: 5
+      backoff: { duration: 20s, factor: 2, maxDuration: 3m }

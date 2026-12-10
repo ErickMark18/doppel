@@ -1,0 +1,24 @@
+# Clúster local de Doppel (k3d).
+# Por defecto: un único nodo (servidor que también ejecuta cargas), el perfil
+# que cabe con ~4-6 GB asignados a Docker. Para añadir nodos agente:
+#   make cluster-up AGENTS=2      (recomendado solo con 8 GB+ para Docker)
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: doppel
+servers: 1
+agents: 0
+image: ${K3S_IMAGE}
+ports:
+  # Traefik (ingress incluido en k3s) expuesto en el host
+  - port: 80:80
+    nodeFilters: [loadbalancer]
+  - port: 443:443
+    nodeFilters: [loadbalancer]
+options:
+  k3d:
+    wait: true
+    timeout: "180s"
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

@@ -1,0 +1,23 @@
+# Secretos y credenciales: nunca al repositorio
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+sealed-secrets-key*.yaml
+kubeconfig*
+
+# Python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Experimentos: los CSV de resultados SÍ se versionan; los datos generados no
+experiments/**/data/
+*.dump
+
+# Sistema
+.DS_Store
