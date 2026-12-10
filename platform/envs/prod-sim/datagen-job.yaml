@@ -1,0 +1,33 @@
+# Carga la «producción» con datagen (~1 GB, semilla fija). Espera a que las
+# migraciones de mercado creen las tablas y, si ya hay datos, no hace nada
+# (--if-empty): volver a sincronizar o recrear el Job es inofensivo.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: datagen
+  annotations:
+    # La plantilla de un Job es inmutable: si cambia la imagen, Argo CD lo recrea
+    argocd.argoproj.io/sync-options: Replace=true
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: datagen
+          image: ghcr.io/erickmark18/doppel/datagen:bbe775f77f5278d52d61cded6477bbd5d563ab25
+          args: ["--scale", "1", "--seed", "42", "--if-empty", "--wait-schema", "1800"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: prod-sim-db-app, key: uri }
+          resources:
+            requests: { cpu: 200m, memory: 192Mi }
+            limits: { memory: 384Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }

@@ -1,0 +1,27 @@
+# «Producción» simulada (F2): PostgreSQL de CloudNativePG + carga con datagen.
+# A diferencia de las apps de plataforma, sale de este repositorio
+# (platform/envs/prod-sim), así que solo funciona en modo GitOps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod-sim
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ErickMark18/doppel.git
+    targetRevision: main
+    path: platform/envs/prod-sim
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod-sim
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    managedNamespaceMetadata:
+      labels:
+        doppel.dev/entorno: prod-sim
+    retry:
+      limit: 5
+      backoff: { duration: 20s, factor: 2, maxDuration: 3m }

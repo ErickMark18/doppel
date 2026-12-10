@@ -1,0 +1,36 @@
+# App mercado desplegada en prod-sim con el chart platform/charts/mercado.
+# image.tag = SHA del commit cuya imagen construyó CI (nunca latest).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mercado-prod-sim
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ErickMark18/doppel.git
+    targetRevision: main
+    path: platform/charts/mercado
+    helm:
+      releaseName: mercado
+      valuesObject:
+        image:
+          tag: bbe775f77f5278d52d61cded6477bbd5d563ab25
+        entorno: prod-sim
+        database:
+          existingSecret: prod-sim-db-app
+        resources:
+          requests: { cpu: 50m, memory: 96Mi }
+          limits: { memory: 192Mi }
+        ingress:
+          host: mercado.127.0.0.1.nip.io
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod-sim
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    retry:
+      limit: 5
+      backoff: { duration: 20s, factor: 2, maxDuration: 3m }

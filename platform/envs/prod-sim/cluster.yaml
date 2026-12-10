@@ -1,0 +1,30 @@
+# PostgreSQL de la «producción» simulada, gestionado por CloudNativePG.
+# CNPG crea el Secret prod-sim-db-app (clave "uri") con las credenciales del
+# usuario propietario: no hay ninguna contraseña en git.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: prod-sim-db
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  bootstrap:
+    initdb:
+      database: mercado
+      owner: mercado
+  storage:
+    storageClass: local-path
+    size: 6Gi
+  # Ajustado a un portátil con 6 GB para Docker (ver CLAUDE.md)
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 448Mi }
+  postgresql:
+    parameters:
+      shared_buffers: 96MB
+      effective_cache_size: 256MB
+      maintenance_work_mem: 64MB
+      work_mem: 8MB
+      max_wal_size: 2GB
+      checkpoint_timeout: 15min
+      wal_compression: "on"

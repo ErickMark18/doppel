@@ -100,6 +100,13 @@ validate: ## Valida los manifiestos (YAML + esquemas, incluidos CRDs de Argo CD)
 	@sed -e 's|$${DOPPEL_REPO_URL}|https://example.com/doppel.git|' -e 's|$${DOPPEL_REPO_REVISION}|main|' platform/argocd/root.yaml \
 	  | kubeconform -strict -summary -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -
 	helm template argocd argo/argo-cd --version $(ARGOCD_CHART_VERSION) -n argocd -f platform/bootstrap/argocd-values.yaml >/dev/null && echo "✔ argocd-values.yaml renderiza"
+	kubeconform -strict -summary \
+	  -schema-location default \
+	  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+	  platform/envs/
+	helm lint platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate
+	helm template mercado platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate \
+	  | kubeconform -strict -summary -
 
 .PHONY: check-versions
 check-versions: ## Comprueba que versions.env y los manifiestos coinciden
@@ -107,6 +114,7 @@ check-versions: ## Comprueba que versions.env y los manifiestos coinciden
 	@grep -q "targetRevision: $(SEALED_SECRETS_CHART_VERSION)$$" platform/argocd/apps/sealed-secrets.yaml || { echo "✖ sealed-secrets"; exit 1; }
 	@grep -q "targetRevision: $(KUBE_PROMETHEUS_STACK_CHART_VERSION)$$" platform/argocd/apps/kube-prometheus-stack.yaml || { echo "✖ kube-prometheus-stack"; exit 1; }
 	@grep -q "targetRevision: $(CLOUDNATIVE_PG_CHART_VERSION)$$" platform/argocd/apps/cloudnative-pg.yaml || { echo "✖ cloudnative-pg"; exit 1; }
+	@grep -q "imageName: $(POSTGRES_IMAGE)$$" platform/envs/prod-sim/cluster.yaml || { echo "✖ imagen de PostgreSQL de prod-sim"; exit 1; }
 	@for f in apps/mercado/Dockerfile tools/datagen/Dockerfile; do \
 	  grep -q "FROM $(PYTHON_IMAGE) " $$f && grep -q "FROM $(UV_IMAGE) " $$f || { echo "✖ imágenes base de $$f"; exit 1; }; done
 	@echo "✔ Versiones coherentes"
