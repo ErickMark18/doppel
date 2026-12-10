@@ -15,7 +15,7 @@ spec:
   storage:
     storageClass: local-path
     size: 6Gi
-  # Ajustado a un portátil con 6 GB para Docker (ver CLAUDE.md)
+  # Ajustado a un portátil con 8 GB de RAM (6 GB para Docker)
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 448Mi }

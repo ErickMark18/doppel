@@ -4,8 +4,6 @@
 
 **Doppel** es una plataforma de **entornos de preview efímeros por Pull Request** que incluyen una **copia de la base de datos de producción anonimizada**, de forma determinista, conservando la integridad referencial y cumpliendo el RGPD. Cada PR obtiene en segundos su propia URL, su aplicación desplegada y sus datos realistas, y todo se destruye al cerrar el PR.
 
-Es la implementación de la **Propuesta C** de `../propuestas-tfg-cloud-devops.md` (fuera del repositorio).
-
 ---
 
 ## Estado
@@ -13,8 +11,17 @@ Es la implementación de la **Propuesta C** de `../propuestas-tfg-cloud-devops.m
 | Fase | Estado |
 |---|---|
 | F0 · Preparación | ⏳ en curso (estado del arte, anteproyecto) |
-| **F1 · Laboratorio local + GitOps** | ✅ implementada y verificada en modo local · ⏳ falta conectar Argo CD al repo de GitHub (tarea 1.6) |
-| F2 – F9 | pendientes |
+| F1 · Laboratorio local + GitOps | ✅ cerrada |
+| **F2 · App de demo + «producción» simulada** | ✅ cerrada |
+| F3 – F9 | pendientes |
+
+### Qué se ha probado de F2 (2026-12-10)
+
+- ✅ CI (GitHub Actions) en cada commit: tests de `mercado` y `datagen`, migraciones reales en PostgreSQL 18 con `alembic check`, y las imágenes `ghcr.io/erickmark18/doppel/{mercado,datagen}:<sha>` para amd64 y arm64.
+- ✅ Argo CD despliega en `prod-sim` un PostgreSQL 18.7 con CloudNativePG, las migraciones (27 s) y `mercado` en http://mercado.127.0.0.1.nip.io.
+- ✅ `datagen --scale 1` dentro del clúster: 215.000 clientes, 1,58 M de pedidos, 3,25 M de líneas y 65.000 tickets en **1 min 44 s** de carga (0,85 GB). Después se recalibró la escala para que `--scale 1` dé ~1 GB.
+- ✅ Las trampas para la anonimización están presentes: `orders.customer_email` coincide siempre con `customers.email`, hay pedidos de 0 € y reembolsos negativos, un cliente con ~3.000 pedidos, apellidos de más de 100 caracteres, emojis, `+alias`, nulos y fechas en el cambio de hora.
+- ⚠️ Grafana está apagado durante F2–F6 para ahorrar memoria (con 8 GB de RAM el Mac llegó a 10 GB de swap). Prometheus sigue activo.
 
 ### Qué se ha probado de F1 (2026-12-10, Docker con 6 GB)
 
@@ -47,7 +54,8 @@ make help      # todo lo demás
 | Servicio | URL | Usuario | Contraseña |
 |---|---|---|---|
 | Argo CD | http://argocd.127.0.0.1.nip.io | `admin` | `make argocd-password` |
-| Grafana | http://grafana.127.0.0.1.nip.io | `admin` | `make grafana-password` |
+| mercado (prod-sim) | http://mercado.127.0.0.1.nip.io | — | — |
+| Grafana (apagado en F2–F6) | http://grafana.127.0.0.1.nip.io | `admin` | `make grafana-password` |
 | Prometheus | `make prometheus` → http://localhost:9090 | — | — |
 
 > Si `*.nip.io` no resuelve, tu router o DNS bloquea las respuestas que apuntan a `127.0.0.1` (protección *DNS rebinding*). Usa otro DNS (p. ej. 1.1.1.1) o añade las entradas a `/etc/hosts`.
@@ -87,10 +95,27 @@ flowchart LR
 doppel/
 ├── Makefile                 # punto de entrada (make help)
 ├── versions.env             # versiones fijadas
+├── .github/workflows/ci.yml # tests + imágenes en ghcr.io etiquetadas con el SHA
+├── apps/mercado/            # app de demo: FastAPI + SQLAlchemy + Alembic + Jinja2
+├── tools/datagen/           # generador de la «producción» (Faker es_ES + COPY)
 ├── platform/
 │   ├── bootstrap/           # k3d-config.yaml, argocd-values.yaml
-│   └── argocd/
-│       ├── root.yaml        # Application raíz (app-of-apps)
-│       └── apps/            # cert-manager, sealed-secrets, kube-prometheus-stack
+│   ├── argocd/
+│   │   ├── root.yaml        # Application raíz (app-of-apps)
+│   │   └── apps/            # plataforma + cloudnative-pg, prod-sim y mercado-prod-sim
+│   ├── charts/mercado/      # chart de la app (Deployment, Service, Ingress, Job de migraciones)
+│   └── envs/prod-sim/       # Cluster de CloudNativePG + Job de datagen
 └── scripts/                 # bootstrap.sh, connect-repo.sh, smoke-test.sh
 ```
+
+### Desarrollo de la app y del generador
+
+```bash
+cd apps/mercado  && uv sync && uv run pytest     # tests con SQLite
+cd tools/datagen && uv sync && uv run pytest
+# Contra un PostgreSQL propio:
+DATABASE_URL=postgresql://usuario:clave@localhost:5432/mercado uv run python -m mercado.migrate
+DATABASE_URL=… uv run datagen --scale 0.05 --reset   # --scale 1 ≈ 1 GB; misma semilla → mismos datos
+```
+
+> Todos los datos son **ficticios**, generados con Faker. El proyecto nunca usa datos personales reales.

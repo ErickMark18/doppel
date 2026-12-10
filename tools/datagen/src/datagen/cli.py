@@ -17,9 +17,10 @@ from psycopg import sql
 
 from datagen.generador import COLUMNAS, Generador
 
-# Clientes por GB aproximado de base de datos (datos + índices). Calibrado con
-# --scale 0.1 sobre PostgreSQL 18 (16.000 clientes → 73 MB).
-CLIENTES_POR_GB = 215_000
+# Clientes por GB aproximado de base de datos (datos + índices). Calibrado en
+# prod-sim con PostgreSQL 18.7: 215.000 clientes → 0,852 GB. Las muestras
+# pequeñas no sirven para calibrar: el tamaño fijo de la BD vacía pesa más.
+CLIENTES_POR_GB = 252_000
 TABLAS = list(COLUMNAS)
 
 
