@@ -1,4 +1,4 @@
-:root { --fg: #1d2330; --muted: #6b7385; --line: #e3e6ec; --accent: #2457c5; --ok: #1a7f45; --ko: #b42318; --bg: #fafbfc; }
+:root { --fg: #1d2330; --muted: #6b7385; --line: #e3e6ec; --accent: #1a7f45; --ok: #1a7f45; --ko: #b42318; --bg: #fafbfc; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
 header { display: flex; gap: 1.5rem; align-items: center; padding: .75rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
