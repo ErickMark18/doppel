@@ -1,0 +1,18 @@
+# La BD mercado (creada por el initdb de prod-sim-db), declarada para poder
+# gestionar sus permisos: CNPG no da CONNECT a PUBLIC, y prod_reader necesita
+# conectarse para que golden-refresh la lea (pg_read_all_data solo da SELECT).
+#
+# retain: borrar este recurso NUNCA borra la base de datos.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: mercado
+spec:
+  cluster: { name: prod-sim-db }
+  name: mercado
+  owner: mercado
+  ensure: present
+  databaseReclaimPolicy: retain
+  permissions:
+    connect:
+      - { name: prod_reader, type: grant }

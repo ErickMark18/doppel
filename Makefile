@@ -117,6 +117,7 @@ validate: ## Valida los manifiestos (YAML + esquemas, incluidos CRDs de Argo CD)
 	helm template argocd argo/argo-cd --version $(ARGOCD_CHART_VERSION) -n argocd -f platform/bootstrap/argocd-values.yaml >/dev/null && echo "✔ argocd-values.yaml renderiza"
 	kubeconform -strict -summary \
 	  -schema-location default \
+	  -schema-location 'platform/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 	  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 	  platform/envs/
 	helm lint platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate
