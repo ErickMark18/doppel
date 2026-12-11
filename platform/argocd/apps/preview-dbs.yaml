@@ -1,0 +1,70 @@
+# BD de cada preview (F5, tareas 5.6 y 5.7).
+#
+# Por cada PR abierto con la etiqueta «preview», además de pr-N (previews.yaml)
+# hay una Application pr-N-db que vive en doppel-system y sale SIEMPRE de main
+# (nunca del head_sha del PR): sus hooks usan las credenciales de doppel_admin,
+# y quien abre un PR controla el chart de pr-N, pero no este.
+#   - Hook Sync: rol pr_N_app + CREATE DATABASE pr_N TEMPLATE golden + Secret
+#     db-credentials en pr-N.
+#   - Hook PostDelete: al cerrar el PR, DROP DATABASE y DROP ROLE.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: preview-dbs
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: BD por PR en preview-pg (especificación §6.2)
+  sourceRepos:
+    - https://github.com/ErickMark18/doppel.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: doppel-system
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: ConfigMap }
+    - { group: batch, kind: Job }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: preview-dbs
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        github:
+          owner: ErickMark18
+          repo: doppel
+          labels: [preview]
+        requeueAfterSeconds: 120
+  template:
+    metadata:
+      name: "pr-{{ .number }}-db"
+      labels:
+        doppel.dev/preview-db: "true"
+        doppel.dev/pr: "{{ .number }}"
+      finalizers: [resources-finalizer.argocd.argoproj.io]
+    spec:
+      project: preview-dbs
+      source:
+        repoURL: https://github.com/ErickMark18/doppel.git
+        # main, no el head_sha del PR
+        targetRevision: main
+        path: platform/charts/preview-db
+        helm:
+          releaseName: "pr-{{ .number }}-db"
+          valuesObject:
+            pr: "{{ .number }}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: doppel-system
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [ServerSideApply=true]
+        retry:
+          # La golden puede no existir aún (clúster recién creado): se reintenta
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

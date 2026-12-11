@@ -1,0 +1,15 @@
+# BD de un preview. El ApplicationSet preview-dbs rellena «pr» por cada PR.
+pr: ""
+
+# Técnica de clonado (§7.8): T2 con FILE_COPY (MVP) o WAL_LOG (EXP-1)
+strategy: FILE_COPY
+template: golden
+
+# Misma imagen que golden-refresh (python, psycopg y psql 18); el script está
+# en el ConfigMap preview-db-scripts del chart doppel-system.
+image: ghcr.io/erickmark18/doppel/doppel-anon:64844f762f8056be2eb5adcf7ba09b7a98c99fa8
+pushgatewayUrl: http://prometheus-pushgateway.observability.svc:9091
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 128Mi }

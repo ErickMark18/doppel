@@ -1,0 +1,92 @@
+{{- /*
+BD del preview pr-N en preview-pg (tareas 5.4, 5.6 y 5.7). Esta Application
+(pr-N-db) sale siempre de main, nunca de la rama del PR: sus Jobs usan la
+contraseña de doppel_admin y el chart de un PR no debe poder tocarlos.
+
+  - Sync: crea el rol pr_N_app, clona la golden en pr_N y escribe el Secret
+    db-credentials en pr-N (idempotente: repetirlo no vuelve a clonar).
+  - PostDelete: al cerrar el PR, DROP DATABASE pr_N y DROP ROLE pr_N_app.
+*/ -}}
+{{- $pr := required "pr es obligatorio" .Values.pr | toString -}}
+{{- if not (regexMatch "^[1-9][0-9]*$" $pr) }}{{ fail "pr debe ser un número" }}{{ end -}}
+{{- range $modo := list "provision" "drop" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pr-{{ $pr }}-db-{{ $modo }}
+  labels:
+    app.kubernetes.io/name: preview-db
+    app.kubernetes.io/part-of: doppel-preview
+    doppel.dev/pr: {{ $pr | quote }}
+  annotations:
+    {{- if eq $modo "provision" }}
+    argocd.argoproj.io/hook: Sync
+    {{- else }}
+    argocd.argoproj.io/hook: PostDelete
+    {{- end }}
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1200
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: preview-db
+        doppel.dev/pr: {{ $pr | quote }}
+    spec:
+      restartPolicy: Never
+      {{- if eq $modo "provision" }}
+      # Token solo para escribir el Secret (ClusterRole + ValidatingAdmissionPolicy)
+      serviceAccountName: preview-provisioner
+      automountServiceAccountToken: true
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
+      containers:
+        - name: preview-db
+          image: {{ $.Values.image }}
+          command: ["python", "/scripts/preview-db.py", {{ $modo | quote }}]
+          env:
+            - { name: PR, value: {{ $pr | quote }} }
+            - { name: CLONE_STRATEGY, value: {{ $.Values.strategy | quote }} }
+            - { name: TEMPLATE_DB, value: {{ $.Values.template | quote }} }
+            - { name: PUSHGATEWAY_URL, value: {{ $.Values.pushgatewayUrl | quote }} }
+            - name: DOPPEL_ADMIN_DSN
+              valueFrom:
+                secretKeyRef: { name: preview-pg-app, key: uri }
+            {{- if eq $modo "provision" }}
+            - name: PROVISIONER_KEY
+              valueFrom:
+                secretKeyRef: { name: preview-provisioner-key, key: PROVISIONER_KEY }
+            {{- end }}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+      volumes:
+        - name: scripts
+          configMap: { name: preview-db-scripts }
+{{- end }}
+---
+# Rastro de la BD del PR en doppel-system (la Application necesita al menos un
+# recurso, y el janitor de F7 podrá cruzarlo con las BDs pr_* que existan).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pr-{{ $pr }}-db
+  labels:
+    app.kubernetes.io/name: preview-db
+    doppel.dev/pr: {{ $pr | quote }}
+data:
+  database: pr_{{ $pr }}
+  role: pr_{{ $pr }}_app
+  strategy: {{ .Values.strategy | quote }}

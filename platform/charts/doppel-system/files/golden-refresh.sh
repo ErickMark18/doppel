@@ -85,6 +85,25 @@ if [ "$codigo" -ne 0 ]; then
   exit "$codigo"
 fi
 
+# Los objetos pasan a pg_database_owner: en cada clon pr_N serán del dueño de la
+# BD (el rol pr_N_app) sin tener que cambiar nada al clonar. Las secuencias
+# ligadas a una columna cambian de dueño con su tabla.
+psql "$DOPPEL_TARGET_DSN" -X -q -v ON_ERROR_STOP=1 <<'EOF'
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+             AND c.relowner = current_user::regrole
+             AND NOT (c.relkind = 'S' AND EXISTS (
+               SELECT FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i')))
+  LOOP
+    EXECUTE format('ALTER %s public.%I OWNER TO pg_database_owner',
+      CASE r.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW'
+                     WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE'
+                     ELSE 'TABLE' END, r.relname);
+  END LOOP;
+END $$;
+EOF
+
 # Plantilla sin conexiones: CREATE DATABASE … TEMPLATE falla si hay alguna abierta
 sql -c "ALTER DATABASE \"$nueva\" WITH ALLOW_CONNECTIONS false IS_TEMPLATE true"
 

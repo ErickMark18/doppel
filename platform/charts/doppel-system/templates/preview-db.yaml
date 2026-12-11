@@ -1,0 +1,78 @@
+# Piezas compartidas de las BDs por PR (tareas 5.6 y 5.7). Los Jobs que las usan
+# son hooks de las Applications pr-N-db (chart platform/charts/preview-db).
+#
+# El ServiceAccount preview-provisioner escribe el Secret db-credentials en el
+# namespace pr-N. RBAC no sabe limitar por patrón de namespace, así que:
+#   - ClusterRole: solo create/update/patch de Secrets (ni get ni list: no puede
+#     leer ningún Secret del clúster);
+#   - ValidatingAdmissionPolicy: solo el Secret «db-credentials», solo en
+#     namespaces pr-<N> con la etiqueta doppel.dev/preview=true.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: preview-provisioner
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: doppel-preview-provisioner
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: doppel-preview-provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: doppel-preview-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: preview-provisioner
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: doppel-preview-provisioner
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [secrets]
+        operations: [CREATE, UPDATE]
+  matchConditions:
+    - name: solo-el-provisioner
+      expression: >-
+        request.userInfo.username ==
+        'system:serviceaccount:{{ .Release.Namespace }}:preview-provisioner'
+  validations:
+    - expression: >-
+        object.metadata.name == 'db-credentials'
+        && request.namespace.matches('^pr-[1-9][0-9]*$')
+        && has(namespaceObject.metadata.labels)
+        && 'doppel.dev/preview' in namespaceObject.metadata.labels
+        && namespaceObject.metadata.labels['doppel.dev/preview'] == 'true'
+      message: preview-provisioner solo puede escribir el Secret db-credentials en namespaces pr-N de preview
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: doppel-preview-provisioner
+spec:
+  policyName: doppel-preview-provisioner
+  validationActions: [Deny]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: preview-db-scripts
+data:
+  preview-db.py: |
+    {{- .Files.Get "files/preview-db.py" | nindent 4 }}
