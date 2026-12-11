@@ -1,12 +1,18 @@
-# Previews por Pull Request (F3).
+# Previews por Pull Request (F3 y F5).
 #
-# El ApplicationSet consulta la API de GitHub cada 2 minutos y crea una
-# Application pr-<N> por cada PR abierto con la etiqueta «preview». Al cerrar
-# el PR, o quitarle la etiqueta, la Application se borra y con ella el
-# namespace pr-<N> entero.
+# El ApplicationSet consulta la API de GitHub cada 2 minutos y, por cada PR
+# abierto con la etiqueta «preview», crea DOS Applications:
+#   - pr-<N>: el preview (namespace pr-<N> con la app), desde el head_sha del PR.
+#   - pr-<N>-db: su BD en preview-pg (doppel-system), SIEMPRE desde main: sus
+#     hooks usan las credenciales de doppel_admin y quien abre un PR controla
+#     el chart de pr-<N>, pero no este (ADR-018). Hook Sync: rol pr_N_app +
+#     CREATE DATABASE pr_N TEMPLATE golden + Secret db-credentials en pr-<N>.
+#     Hook PostDelete: DROP DATABASE y DROP ROLE.
+# Al cerrar el PR, o quitarle la etiqueta, se borran las dos.
 #
-# Sin token: el repositorio es público y basta el límite anónimo de la API de
-# GitHub (60 peticiones/hora por IP; esto usa 30). Ver ADR-014.
+# Un solo generador (matrix PR × rol) para hacer una sola consulta a GitHub:
+# sin token, el límite anónimo es de 60 peticiones/hora por IP y esto usa 30.
+# Ver ADR-014.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -36,6 +42,24 @@ spec:
     - { group: networking.k8s.io, kind: NetworkPolicy }
 ---
 apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: preview-dbs
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: BD por PR en preview-pg (especificación §6.2, ADR-018)
+  sourceRepos:
+    - https://github.com/ErickMark18/doppel.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: doppel-system
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: ConfigMap }
+    - { group: batch, kind: Job }
+---
+apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
   name: previews
@@ -44,27 +68,43 @@ spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    - pullRequest:
-        github:
-          owner: ErickMark18
-          repo: doppel
-          labels: [preview]
-        requeueAfterSeconds: 120
+    - matrix:
+        generators:
+          - pullRequest:
+              github:
+                owner: ErickMark18
+                repo: doppel
+                labels: [preview]
+              requeueAfterSeconds: 120
+          # Las rutas y revisiones son fijas aquí (en main): un PR no las elige
+          - list:
+              elements:
+                - role: app
+                  suffix: ""
+                  project: previews
+                  path: platform/charts/preview
+                - role: db
+                  suffix: "-db"
+                  project: preview-dbs
+                  path: platform/charts/preview-db
   template:
     metadata:
-      name: "pr-{{ .number }}"
+      name: "pr-{{ .number }}{{ .suffix }}"
       labels:
         doppel.dev/preview: "true"
         doppel.dev/pr: "{{ .number }}"
+        doppel.dev/role: "{{ .role }}"
       finalizers: [resources-finalizer.argocd.argoproj.io]
     spec:
-      project: previews
+      project: "{{ .project }}"
       source:
         repoURL: https://github.com/ErickMark18/doppel.git
-        targetRevision: "{{ .head_sha }}"
-        path: platform/charts/preview
+        # La app, desde la rama del PR; su BD, siempre desde main
+        targetRevision: '{{ if eq .role "db" }}main{{ else }}{{ .head_sha }}{{ end }}'
+        path: "{{ .path }}"
         helm:
-          releaseName: "pr-{{ .number }}"
+          releaseName: "pr-{{ .number }}{{ .suffix }}"
+          # Los dos charts reciben los mismos valores; cada uno usa los suyos
           valuesObject:
             pr: "{{ .number }}"
             headSha: "{{ .head_sha }}"
@@ -77,12 +117,13 @@ spec:
                 host: "pr-{{ .number }}.preview.127.0.0.1.nip.io"
       destination:
         server: https://kubernetes.default.svc
-        namespace: "pr-{{ .number }}"
+        namespace: '{{ if eq .role "db" }}doppel-system{{ else }}pr-{{ .number }}{{ end }}'
       syncPolicy:
         automated: { prune: true, selfHeal: true }
         # El chart crea su propio Namespace con etiquetas y Pod Security
         syncOptions: [CreateNamespace=false, ServerSideApply=true]
         retry:
-          # La imagen puede no existir todavía (CI en curso): se reintenta
+          # La imagen puede no existir todavía (CI en curso) o la golden (clúster
+          # recién creado): se reintenta
           limit: 10
           backoff: { duration: 30s, factor: 2, maxDuration: 5m }
