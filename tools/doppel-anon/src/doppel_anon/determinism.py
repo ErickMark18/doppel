@@ -54,6 +54,11 @@ class Seeder:
         """Generador aleatorio sembrado: para elegir de listas, dígitos, etc."""
         return random.Random(self.integer(domain, value, *extra, bits=128))
 
+    def keyed(self, domain: str) -> hmac.HMAC:
+        """HMAC ya alimentado con el dominio, para copiarlo (sin caché): lo usa la
+        permutación de Feistel, cuyas entradas casi nunca se repiten."""
+        return hmac.new(self._key, f"{domain}\x00".encode(), hashlib.sha256)
+
     def hexdigest(self, domain: str, value: str, *extra: str) -> str:
         return self.digest(domain, value, *extra).hex()
 
@@ -77,11 +82,12 @@ class FeistelPermutation:
         self._half = bits // 2
         self._mask = (1 << self._half) - 1
         self._n = n
-        self._seeder = seeder
-        self._domain = f"feistel:{domain}:{n}"
+        self._base = seeder.keyed(f"feistel:{domain}:{n}")
 
     def _round(self, ronda: int, x: int) -> int:
-        return self._seeder.integer(self._domain, str(x), str(ronda)) & self._mask
+        h = self._base.copy()
+        h.update(f"{x}\x00{ronda}".encode())
+        return int.from_bytes(h.digest()[:8], "big") & self._mask
 
     def _encrypt(self, x: int) -> int:
         izquierda, derecha = x >> self._half, x & self._mask
@@ -110,6 +116,10 @@ def resolve_unique(
     el mismo valor falso, la primera en el orden de su HMAC (no en el orden de
     lectura) se lo queda y las demás reintentan con intento = 1, 2… Así el
     resultado no depende del orden de las filas ni del paralelismo.
+
+    Las claves son los valores ORIGINALES tal cual (no normalizados): si dos
+    originales que solo difieren en mayúsculas conviven en una columna UNIQUE,
+    también tienen que dar valores falsos distintos.
 
     Devuelve solo las excepciones: {clave: intento} de las que colisionaron.
     """

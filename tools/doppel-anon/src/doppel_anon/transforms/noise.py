@@ -27,7 +27,7 @@ class NoiseNumeric(Transform):
         try:
             numero = Decimal(value)
         except InvalidOperation as exc:
-            raise ValueError(f"noise.numeric: «{value}» no es un número") from exc
+            raise ValueError("noise.numeric: el valor no es un número") from exc
         if numero == 0:
             return value
         rng = self.seeder.rng(self.domain, value, *self._rng_extra(attempt, row_key))

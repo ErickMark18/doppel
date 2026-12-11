@@ -30,7 +30,7 @@ class _Unico(Transform):
         return self.interna.key(value)
 
     def generate(self, value: str, attempt: int = 0, row_key: str | None = None) -> str | None:
-        intento = self.intentos.get(self.interna.key(value), 0) if attempt == 0 else attempt
+        intento = self.intentos.get(value, 0) if attempt == 0 else attempt
         return self.interna.generate(value, intento, row_key)
 
 
@@ -42,14 +42,28 @@ class TablePlan:
     row_key_index: int | None
     warnings: list[str] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        # Solo se recorren las columnas que cambian: las demás se copian tal cual
+        self._activas = [(i, t) for i, t in enumerate(self.transforms) if t.name != "keep"]
+
     @property
     def passthrough(self) -> bool:
         """True si todas las columnas se conservan (se puede copiar sin transformar)."""
-        return all(t.name == "keep" for t in self.transforms)
+        return not self._activas
 
     def transform_row(self, row: Sequence[str | None]) -> list[str | None]:
+        if len(row) != len(self.transforms):
+            raise ValueError(
+                f"{self.table}: la fila tiene {len(row)} columnas y el plan {len(self.transforms)}"
+            )
         clave = row[self.row_key_index] if self.row_key_index is not None else None
-        return [t(v, clave) for t, v in zip(self.transforms, row, strict=True)]
+        salida = list(row)
+        for i, t in self._activas:
+            try:
+                salida[i] = t(row[i], clave)
+            except ValueError as exc:
+                raise ValueError(f"{self.columns[i]}: {exc}") from exc
+        return salida
 
 
 class Anonymizer:
@@ -96,6 +110,9 @@ class Anonymizer:
             )
         return self._columnas[(table, column)]
 
+    def keep(self, table: str, column: str) -> Transform:
+        return self._crear("keep", {}, f"{table}.{column}", False)
+
     def table_plan(self, table: str, columns: Sequence[str], row_key: str = "id") -> TablePlan:
         """Plan de una tabla con sus columnas REALES (en el orden del COPY)."""
         politica = self.policy.tables.get(table)
@@ -131,26 +148,34 @@ class Anonymizer:
 
     # ------------------------------------------------------------------ unicidad
 
-    def unique_targets(self) -> list[tuple[str, str]]:
-        """(tabla, columna) cuyos valores hay que leer antes para resolver colisiones."""
-        objetivos = []
+    def unique_groups(self) -> list[tuple[Transform, list[tuple[str, str]]]]:
+        """Transformaciones únicas y las columnas (tabla, columna) que las comparten.
+
+        Un dominio único se resuelve sobre la UNIÓN de los valores de todas sus
+        columnas: orders.customer_email debe dar el mismo falso que customers.email.
+        """
+        grupos: dict[int, tuple[Transform, list[tuple[str, str]]]] = {}
         for tabla, t in self.policy.tables.items():
             for columna, regla in t.rules().items():
-                unico = regla.unique or (
-                    regla.domain is not None and self.policy.domains[regla.domain].unique
-                )
-                if unico:
-                    objetivos.append((tabla, columna))
-        return objetivos
+                tr = self.column(tabla, columna, regla)
+                if isinstance(tr, _Unico):
+                    grupos.setdefault(id(tr), (tr, []))[1].append((tabla, columna))
+        return list(grupos.values())
+
+    def unique_targets(self) -> list[tuple[str, str]]:
+        return [c for _, cols in self.unique_groups() for c in cols]
+
+    def resolve_transform(self, t: Transform, originals: Iterable[str]) -> int:
+        """Precalcula las colisiones de una transformación única. Devuelve cuántas."""
+        if not isinstance(t, _Unico):
+            raise PlanError(f"«{t.name}» no es única")
+        interna = t.interna
+        nuevos = resolve_unique(self.seeder, interna.domain, originals, interna.generate)
+        t.intentos.update(nuevos)
+        t._cache.clear()
+        return len(nuevos)
 
     def resolve_unique(self, table: str, column: str, originals: Iterable[str]) -> int:
-        """Precalcula las colisiones de una columna única. Devuelve cuántas hubo."""
+        """Igual que resolve_transform, por nombre de columna."""
         regla = self.policy.tables[table].rules()[column]
-        t = self.column(table, column, regla)
-        if not isinstance(t, _Unico):
-            raise PlanError(f"{table}.{column} no es única")
-        interna = t.interna
-        claves = {interna.key(v) for v in originals}
-        nuevos = resolve_unique(self.seeder, interna.domain, claves, interna.generate)
-        t.intentos.update(nuevos)
-        return len(nuevos)
+        return self.resolve_transform(self.column(table, column, regla), originals)

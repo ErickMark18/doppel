@@ -27,7 +27,7 @@ class GeneralizeDate(Transform):
         assert isinstance(self.params, DateParams)
         m = _FECHA.match(value)
         if not m:
-            raise ValueError(f"generalize.date: «{value}» no es una fecha ISO")
+            raise ValueError("generalize.date: el valor no es una fecha ISO (AAAA-MM-DD)")
         anio, mes, _, resto = m.groups()
         fecha = f"{anio}-{mes}-01" if self.params.to == "month" else f"{anio}-01-01"
         if h := _HORA.match(resto):

@@ -5,15 +5,18 @@ Códigos de salida: 0 correcto · 1 error de ejecución · 2 política inválida
 """
 
 import json
+import logging
+import os
 import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from doppel_anon.db import DbError
 from doppel_anon.determinism import HmacKeyError, Seeder
-from doppel_anon.plan import Anonymizer
-from doppel_anon.policy import PolicyError, json_schema, load_policy
+from doppel_anon.plan import Anonymizer, PlanError
+from doppel_anon.policy import Policy, PolicyError, json_schema, load_policy
 
 app = typer.Typer(
     add_completion=False,
@@ -22,9 +25,58 @@ app = typer.Typer(
 )
 
 PolicyOpt = Annotated[Path, typer.Option("--policy", "-p", help="Fichero doppel.yaml")]
+SourceOpt = Annotated[
+    str,
+    typer.Option(
+        "--source", envvar="DOPPEL_SOURCE_DSN", help="DSN del origen (o DOPPEL_SOURCE_DSN)"
+    ),
+]
+TargetOpt = Annotated[
+    str,
+    typer.Option(
+        "--target", envvar="DOPPEL_TARGET_DSN", help="DSN del destino (o DOPPEL_TARGET_DSN)"
+    ),
+]
+SchemaOpt = Annotated[str, typer.Option("--schema", help="Esquema de PostgreSQL")]
+ReportOpt = Annotated[Path | None, typer.Option("--report", help="Informe JSON")]
 
 
-def _cargar(path: Path):  # type: ignore[no-untyped-def]
+def _logging() -> None:
+    logging.basicConfig(
+        level=os.environ.get("DOPPEL_LOG_LEVEL", "INFO"),
+        stream=sys.stderr,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
+def _escribir(informe: dict[str, object], destino: Path | None) -> None:
+    texto = json.dumps(informe, indent=2, ensure_ascii=False) + "\n"
+    if destino:
+        destino.write_text(texto, encoding="utf-8")
+    else:
+        sys.stdout.write(texto)
+
+
+def _verificar(
+    p: Policy, source: str, target: str, sample: int, schema: str, max_unchanged: float
+) -> dict[str, object]:
+    from doppel_anon.verify import verify as verificar
+
+    informe = verificar(
+        p, source, target, sample=sample, schema=schema, max_unchanged=max_unchanged
+    )
+    for c in informe.checks:
+        marca = "✔" if c.ok else "✘"
+        typer.echo(
+            f"{marca} {c.check:<6} {c.target:<28} {c.failures}/{c.checked}  {c.detail}", err=True
+        )
+    for s in informe.skipped:
+        typer.echo(f"· omitido: {s}", err=True)
+    return informe.as_dict()
+
+
+def _cargar(path: Path) -> Policy:
     try:
         return load_policy(path)
     except PolicyError as exc:
@@ -110,6 +162,79 @@ def sample(
         transform = anon.column(table, column, t.rules()[column])
     for v in values:
         typer.echo(f"{v}  →  {transform(v, 'muestra')}")
+
+
+@app.command()
+def run(
+    policy: PolicyOpt = Path("doppel.yaml"),
+    source: SourceOpt = "",
+    target: TargetOpt = "",
+    jobs: Annotated[int, typer.Option("--jobs", "-j", min=1, max=32)] = 4,
+    tables: Annotated[str | None, typer.Option("--tables", help="t1,t2 (solo depuración)")] = None,
+    schema: SchemaOpt = "public",
+    do_verify: Annotated[bool, typer.Option("--verify/--no-verify")] = True,
+    sample: Annotated[int, typer.Option("--sample", min=1)] = 10_000,
+    report: ReportOpt = None,
+) -> None:
+    """Copia el origen en el destino (vacío) aplicando la política."""
+    from doppel_anon.pipeline import run as ejecutar
+
+    _logging()
+    p = _cargar(policy)
+    if not source or not target:
+        typer.echo("✘ faltan --source y --target", err=True)
+        raise typer.Exit(1)
+    try:
+        seeder = Seeder.from_env(p.settings.hmac_key_env)
+        resultado = ejecutar(
+            p,
+            seeder,
+            source,
+            target,
+            jobs=jobs,
+            schema=schema,
+            only=tables.split(",") if tables else None,
+        )
+    except (HmacKeyError, DbError) as exc:
+        typer.echo(f"✘ {exc}", err=True)
+        raise typer.Exit(1) from exc
+    except PlanError as exc:
+        typer.echo("✘ la política no encaja con el esquema del origen:", err=True)
+        for linea in str(exc).splitlines():
+            typer.echo(f"  - {linea}", err=True)
+        raise typer.Exit(2) from exc
+    informe: dict[str, object] = {"run": resultado.as_dict()}
+    codigo = 0
+    if do_verify:
+        informe["verify"] = v = _verificar(p, source, target, sample, schema, 0.02)
+        codigo = 0 if v["ok"] else 3
+    _escribir(informe, report)
+    raise typer.Exit(codigo)
+
+
+@app.command()
+def verify(
+    policy: PolicyOpt = Path("doppel.yaml"),
+    source: SourceOpt = "",
+    target: TargetOpt = "",
+    sample: Annotated[int, typer.Option("--sample", min=1)] = 10_000,
+    max_unchanged: Annotated[float, typer.Option("--max-unchanged", min=0, max=1)] = 0.02,
+    schema: SchemaOpt = "public",
+    report: ReportOpt = None,
+) -> None:
+    """Comprueba que no hay fugas del origen en el destino (código 3 si las hay)."""
+    _logging()
+    p = _cargar(policy)
+    if not source or not target:
+        typer.echo("✘ faltan --source y --target", err=True)
+        raise typer.Exit(1)
+    try:
+        informe = _verificar(p, source, target, sample, schema, max_unchanged)
+    except DbError as exc:
+        typer.echo(f"✘ {exc}", err=True)
+        raise typer.Exit(1) from exc
+    _escribir(informe, report)
+    raise typer.Exit(0 if informe["ok"] else 3)
 
 
 if __name__ == "__main__":

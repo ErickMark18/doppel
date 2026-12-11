@@ -1,9 +1,13 @@
 """scrub.text: detecta y sustituye PII dentro de texto libre (tarea 4.7).
 
-Detecta emails, teléfonos españoles, DNI/NIE, IBAN españoles y tarjetas. Los
-candidatos que tienen dígito de control (DNI/NIE, IBAN, tarjeta) solo se
-sustituyen si lo cumplen: «el pedido 12345678 tardó» no se toca, porque
-12345678 sin letra no es un DNI.
+Detecta emails, teléfonos españoles, DNI/NIE, IBAN españoles y tarjetas.
+
+- DNI/NIE e IBAN se sustituyen por su FORMA, aunque el dígito de control esté
+  mal: un DNI mal tecleado («12345678A») sigue siendo el DNI real de alguien.
+  Lo detectó `verify` en los tests de integración. La forma ya es bastante
+  específica: «el pedido 12345678 tardó» no se toca, porque no lleva letra.
+- Las tarjetas sí exigen Luhn: 13–19 cifras seguidas pueden ser cualquier
+  referencia, y sin el control habría demasiados falsos positivos.
 
 Cada tipo de dato se reemplaza con la transformación de su DOMINIO (por
 defecto, los dominios «email», «phone», «dni», «iban» y «card» de la política):
@@ -40,10 +44,10 @@ PATRON = re.compile(
 )
 
 VALIDADORES: dict[str, Callable[[str], bool]] = {
-    "iban": spanish.iban_valido,
+    "iban": lambda v: True,
     "email": lambda v: True,
     "card": lambda v: spanish.luhn_valido(re.sub(r"\D", "", v)),
-    "dni": spanish.dni_valido,
+    "dni": lambda v: True,
     "phone": lambda v: spanish.telefono_nacional(v) is not None,
 }
 
@@ -61,6 +65,7 @@ class ScrubParams(BaseModel):
 
 class ScrubText(Transform):
     name = "scrub.text"
+    cacheable = False
     Params: ClassVar[type[BaseModel]] = ScrubParams
 
     #: Transformación que se usa para cada tipo; la inyecta el plan (plan.py)

@@ -11,6 +11,7 @@ class Keep(Transform):
     """Conserva el valor. Si el nombre de la columna parece PII, exige justificación."""
 
     name = "keep"
+    cacheable = False
 
     def generate(self, value: str, attempt: int = 0, row_key: str | None = None) -> str | None:
         return value

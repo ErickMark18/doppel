@@ -29,11 +29,15 @@ class Transform:
     supports_unique: ClassVar[bool] = False
     #: Necesita la clave de fila (p. ej. noise.numeric)
     uses_row_key: ClassVar[bool] = False
+    #: Cachear valor → falso (§7.5); no compensa en texto libre ni con clave de fila
+    cacheable: ClassVar[bool] = True
+    CACHE_SIZE: ClassVar[int] = 100_000
 
     def __init__(self, params: BaseModel, domain: str, seeder: Seeder) -> None:
         self.params = params
         self.domain = domain
         self.seeder = seeder
+        self._cache: dict[str, str | None] = {}
 
     def key(self, value: str) -> str:
         """Forma normalizada del valor con la que se siembra el HMAC."""
@@ -46,7 +50,17 @@ class Transform:
     def __call__(self, value: str | None, row_key: str | None = None) -> str | None:
         if value is None:
             return None
-        return self.generate(value, 0, row_key)
+        if not self.cacheable or self.uses_row_key:
+            return self.generate(value, 0, row_key)
+        try:
+            return self._cache[value]
+        except KeyError:
+            pass
+        nuevo = self.generate(value, 0, row_key)
+        if len(self._cache) >= self.CACHE_SIZE:
+            self._cache.clear()  # más simple y casi igual de eficaz que un LRU aquí
+        self._cache[value] = nuevo
+        return nuevo
 
     def _rng_extra(self, attempt: int, row_key: str | None = None) -> tuple[str, ...]:
         extra: tuple[str, ...] = ()

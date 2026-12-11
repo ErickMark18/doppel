@@ -44,6 +44,18 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      - name: Cliente de PostgreSQL 18 para los tests de integración (doppel-anon)
+        if: matrix.project == 'tools/doppel-anon'
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - name: Tests de integración con testcontainers (doppel-anon)
+        if: matrix.project == 'tools/doppel-anon'
+        run: |
+          pg_dump --version
+          uv run pytest -m integration -rs
       - name: Tipos, política del repo y JSON Schema al día (doppel-anon)
         if: matrix.project == 'tools/doppel-anon'
         run: |
@@ -100,6 +112,8 @@ jobs:
             context: tools/datagen
           - image: preview-probe
             context: tools/preview-probe
+          - image: doppel-anon
+            context: tools/doppel-anon
     env:
       # Los PRs desde forks no reciben permisos de escritura: se construye sin publicar
       PUSH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}

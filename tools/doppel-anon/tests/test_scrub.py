@@ -56,12 +56,26 @@ def test_no_toca_falsos_positivos(seeder: Seeder) -> None:
     plan = _anon(seeder).table_plan("tickets", ["body"])
     for texto in (
         "El pedido 12345678 tardó 3 días",
-        "DNI 12345678A mal escrito",
         "Tarjeta 4111 1111 1111 1112",
-        "Referencia ES00 0000 0000 0000 0000 0000",
         "Importe 512345678 €",
+        "Ref. 1234567890123",
     ):
         assert plan.transform_row([texto]) == [texto]
+
+
+def test_identificadores_mal_tecleados_tambien_se_sustituyen(seeder: Seeder) -> None:
+    anon = _anon(seeder)
+    salida = (
+        anon.table_plan("tickets", ["body"]).transform_row(
+            ["DNI 12345678A, cuenta ES00 0000 0000 0000 0000 0000"]
+        )[0]
+        or ""
+    )
+    assert "12345678A" not in salida and "ES00 0000" not in salida
+    dni = salida.split()[1].rstrip(",")
+    assert spanish.dni_valido(dni)
+    # Coherente con la columna: el mismo DNI inválido da el mismo DNI falso
+    assert anon.domain("dni")("12345678A") == dni
 
 
 def test_nie_y_valores_validos(seeder: Seeder) -> None:
