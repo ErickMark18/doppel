@@ -17,33 +17,22 @@ quota:
   limits.cpu: "2"
   limits.memory: 2Gi
   pods: "10"
-  # Sin disco propio: la BD temporal usa emptyDir
+  # Sin disco propio: la BD está en preview-pg (doppel-system)
   persistentvolumeclaims: "0"
 
 limitRange:
   default: { cpu: 500m, memory: 256Mi }
   defaultRequest: { cpu: 25m, memory: 64Mi }
 
-# BD temporal de F3: PostgreSQL efímero dentro del namespace, sin disco
-# persistente. En F5 se sustituye por un clon de la golden en preview-pg.
-database:
-  image: postgres:18.7-trixie
-  resources:
-    requests: { cpu: 50m, memory: 96Mi }
-    limits: { memory: 192Mi }
-
-# Datos semilla mínimos (unos 500 clientes) con datagen
-seed:
-  enabled: true
-  scale: "0.002"
-  resources:
-    requests: { cpu: 100m, memory: 96Mi }
-    limits: { memory: 256Mi }
+# La BD del preview no está en este chart: es pr_<N> en preview-pg, clonada
+# de la golden por la Application pr-<N>-db (platform/charts/preview-db), que
+# también escribe aquí el Secret db-credentials (clave «uri»).
 
 # Sonda que mide doppel_preview_ready_seconds (tarea 3.7)
 probe:
   enabled: true
-  technique: empty
+  # Técnica de clonado de la BD (pr-N-db): T2 con FILE_COPY
+  technique: template-file-copy
   pushgatewayUrl: http://prometheus-pushgateway.observability.svc:9091
   timeoutSeconds: 900
   resources:

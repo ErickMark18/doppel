@@ -1,41 +1,5 @@
 {{- $sha := include "preview.sha" . -}}
-{{- if .Values.seed.enabled }}
-# Datos semilla mínimos con datagen, después de las migraciones. --if-empty: si
-# la BD ya tiene datos (siguientes commits del PR) no hace nada.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: seed
-  labels:
-    {{- include "preview.labels" . | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 2
-  template:
-    metadata:
-      labels:
-        {{- include "preview.labels" . | nindent 8 }}
-        app.kubernetes.io/name: seed
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      containers:
-        - name: datagen
-          image: {{ .Values.registry }}/datagen:{{ $sha }}
-          args: ["--scale", {{ .Values.seed.scale | quote }}, "--seed", "42", "--if-empty", "--wait-schema", "600"]
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef: { name: db-credentials, key: uri }
-          resources:
-            {{- toYaml .Values.seed.resources | nindent 12 }}
-          securityContext:
-            {{- include "preview.securityContext" . | nindent 12 }}
-{{- end }}
 {{- if .Values.probe.enabled }}
----
 # Sonda de disponibilidad: publica doppel_preview_ready_seconds (tarea 3.7)
 apiVersion: batch/v1
 kind: Job

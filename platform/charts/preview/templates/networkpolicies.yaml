@@ -1,6 +1,7 @@
 # Aislamiento de red (especificación §8.1): se deniega todo y se abre lo justo.
 # Un preview NO puede hablar con prod-sim, con otros previews ni con Internet
-# (salvo la sonda, que consulta la API de GitHub).
+# (salvo la sonda, que consulta la API de GitHub). Hacia fuera, solo DNS y su
+# BD en preview-pg.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -57,29 +58,12 @@ spec:
       ports:
         - { protocol: TCP, port: 8000 }
 ---
-# BD temporal: solo los pods de este namespace (app, migraciones, datos semilla)
+# La BD del preview vive en preview-pg (doppel-system): solo el 5432 de esos pods.
+# Que el preview solo pueda abrir SU base de datos lo garantiza su rol (§8.2).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-db-from-namespace
-  labels:
-    {{- include "preview.labels" . | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "-3"
-spec:
-  podSelector:
-    matchLabels: { app.kubernetes.io/name: preview-db }
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector: {}
-      ports:
-        - { protocol: TCP, port: 5432 }
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-egress-to-db
+  name: allow-egress-to-preview-pg
   labels:
     {{- include "preview.labels" . | nindent 4 }}
   annotations:
@@ -89,8 +73,10 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        - podSelector:
-            matchLabels: { app.kubernetes.io/name: preview-db }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: doppel-system }
+          podSelector:
+            matchLabels: { cnpg.io/cluster: preview-pg }
       ports:
         - { protocol: TCP, port: 5432 }
 {{- if .Values.probe.enabled }}

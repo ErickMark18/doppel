@@ -130,10 +130,13 @@ doppel/
 │   ├── bootstrap/           # k3d-config.yaml, argocd-values.yaml
 │   ├── argocd/
 │   │   ├── root.yaml        # Application raíz (app-of-apps)
-│   │   └── apps/            # plataforma, prod-sim y el ApplicationSet de previews
+│   │   └── apps/            # plataforma, prod-sim, doppel-system y los ApplicationSets de previews
 │   ├── charts/mercado/      # chart de la app (Deployment, Service, Ingress, Job de migraciones)
-│   ├── charts/preview/      # un preview: namespace aislado + mercado + BD temporal + sonda
-│   └── envs/prod-sim/       # Cluster de CloudNativePG + Job de datagen
+│   ├── charts/preview/      # un preview: namespace aislado + mercado + sonda
+│   ├── charts/preview-db/   # BD de un preview: clon de la golden + rol propio (hooks)
+│   ├── charts/doppel-system/  # preview-pg (golden + BDs de PRs) y golden-refresh
+│   ├── envs/prod-sim/       # Cluster de CloudNativePG + Job de datagen + rol de solo lectura
+│   └── schemas/             # esquemas de kubeconform que el catálogo público no tiene al día
 └── scripts/                 # bootstrap, smoke test y comprobación de limpieza de previews
 ```
 
