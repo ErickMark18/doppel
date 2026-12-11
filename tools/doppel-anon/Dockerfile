@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # Imagen de doppel-anon: motor de anonimización (necesita pg_dump y psql 18).
-# La política (doppel.yaml) no va dentro: se monta en tiempo de ejecución.
+# Lleva dentro la política del mismo commit en /policy/doppel.yaml (ADR-017).
+# Se construye con un contexto adicional «policy» que contiene doppel.yaml:
+#   docker build --build-context policy=../.. tools/doppel-anon
 
 FROM ghcr.io/astral-sh/uv:0.11.24 AS uv
 
@@ -31,6 +33,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home doppel
 COPY --from=build /app/.venv /app/.venv
+COPY --from=policy doppel.yaml /policy/doppel.yaml
 ENV PATH="/app/.venv/bin:/usr/lib/postgresql/18/bin:$PATH" PYTHONUNBUFFERED=1
 USER 10001
 ENTRYPOINT ["doppel-anon"]

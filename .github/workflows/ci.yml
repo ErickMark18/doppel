@@ -127,9 +127,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Contexto con la política (doppel-anon la lleva dentro, ADR-017)
+        run: mkdir -p "$RUNNER_TEMP/policy" && cp doppel.yaml "$RUNNER_TEMP/policy/"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
+          # Solo lo usa el Dockerfile de doppel-anon; los demás lo ignoran
+          build-contexts: policy=${{ runner.temp }}/policy
           # El laboratorio corre en un Mac con Apple Silicon (arm64); la nube, en amd64
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
