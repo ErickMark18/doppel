@@ -14,8 +14,18 @@
 | F1 · Laboratorio local + GitOps | ✅ cerrada |
 | F2 · App de demo + «producción» simulada | ✅ cerrada |
 | **F3 · Previews por PR (sin datos de producción todavía)** | ✅ cerrada |
-| F4 · Motor de anonimización `doppel-anon` | 🚧 en curso (política y transformaciones hechas; falta el pipeline contra PostgreSQL) |
+| **F4 · Motor de anonimización `doppel-anon`** | ✅ cerrada |
 | F5 – F9 | pendientes |
+
+### Qué se ha probado de F4 (2026-12-11, prod-sim de 1,08 GB)
+
+`doppel-anon run` como Job dentro del clúster, de `prod-sim` (252.000 clientes, 1,85 M pedidos, 3,8 M líneas, 75.908 tickets) a una base de datos vacía:
+
+- ✅ **121 s en total** con un worker (8,0 M filas; fase de copia a ~136.000 filas/s). El destino ocupa 1.005 MB y la memoria del Job no pasa de ~560 MiB.
+- ✅ **`verify` sin fugas** (24 comprobaciones): conteos iguales, las 6 FKs creadas y validadas, ningún email/DNI/teléfono/IBAN original en el destino, nombres y calles cambiados fila a fila, fechas y códigos postales generalizados, y nada de la PII de los tickets en su texto anonimizado.
+- ✅ **El primer `verify` encontró fugas reales** y no dejó pasar la golden: unos pocos DNI y teléfonos falsos coincidían con el valor **real de otra persona** (~0,25 % por azar). Ahora una pasada previa evita esos valores: en esta base, 492 DNI y 334 teléfonos.
+- **4 workers no son más rápidos que 1:** las transformaciones son Python y los hilos comparten el GIL. Con procesos se multiplicaría la memoria; queda como mejora futura (Python *free-threaded*).
+- Pendiente (F5–F6): los **nombres de persona escritos en texto libre** no se detectan con expresiones regulares.
 
 ### Qué se ha probado de F3 (2026-12-10)
 
@@ -147,7 +157,15 @@ uv run doppel-anon validate --policy ../../doppel.yaml   # valida la política (
 uv run doppel-anon explain  --policy ../../doppel.yaml   # tabla legible de las reglas
 DOPPEL_HMAC_KEY=$(openssl rand -hex 32) \
   uv run doppel-anon sample --policy ../../doppel.yaml customers dni 12345678Z
+
+# Copia anonimizada de una BD a otra VACÍA (necesita pg_dump y psql 18) y verificación de fugas
+DOPPEL_HMAC_KEY=… uv run doppel-anon run --policy ../../doppel.yaml \
+  --source postgresql://…/mercado --target postgresql://…/golden --report informe.json
+uv run doppel-anon verify --policy ../../doppel.yaml --source … --target …   # código 3 si hay fugas
+uv run pytest -m integration    # tests contra PostgreSQL 18 real (Docker + testcontainers)
 ```
+
+`run` lee el origen en un único *snapshot* (`pg_export_snapshot`), crea las tablas con `pg_dump --section=pre-data`, copia cada tabla con `COPY` aplicando la política fila a fila y crea al final índices, claves y FKs (`--section=post-data`). Si la anonimización rompiera la integridad referencial, la creación de las FKs fallaría.
 
 Los valores falsos siguen siendo válidos para la app: DNI/NIE con su letra, IBAN con sus dígitos de control, tarjetas que cumplen Luhn y emails siempre en `example.com/.org/.net` (RFC 2606). Es **seudonimización** en el sentido del RGPD: quien tenga la clave y el origen puede rehacer la correspondencia.
 

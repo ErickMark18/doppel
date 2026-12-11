@@ -16,7 +16,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: datagen
-          image: ghcr.io/erickmark18/doppel/datagen:bbe775f77f5278d52d61cded6477bbd5d563ab25
+          image: ghcr.io/erickmark18/doppel/datagen:97debc940e08dcba5c388f27434f6cf1ec5ab756
           args: ["--scale", "1", "--seed", "42", "--if-empty", "--wait-schema", "1800"]
           env:
             - name: DATABASE_URL
