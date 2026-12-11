@@ -1,0 +1,83 @@
+# golden-refresh (tarea 5.1): CronJob diario que anonimiza prod-sim en
+# preview-pg y publica el resultado como la plantilla «golden» solo si verify
+# sale limpio. La lógica está en files/golden-refresh.sh.
+#
+# Un CronJob, a diferencia de un Job, se puede gestionar como recurso normal
+# de Argo CD: su jobTemplate es mutable y cambiar la imagen no rompe el diff.
+# Para lanzarlo a mano:
+#   kubectl --context k3d-doppel -n doppel-system create job --from=cronjob/golden-refresh golden-refresh-manual
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: golden-refresh
+data:
+  golden-refresh.sh: |
+    {{- .Files.Get "files/golden-refresh.sh" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: golden-refresh
+spec:
+  schedule: {{ .Values.goldenRefresh.schedule | quote }}
+  timeZone: {{ .Values.goldenRefresh.timeZone }}
+  concurrencyPolicy: Forbid
+  # Si el portátil estaba apagado a las 03:00, se ejecuta al volver (hasta 12 h tarde)
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      # Un fallo deja la golden anterior intacta: no se reintenta solo
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: golden-refresh
+          annotations:
+            checksum/script: {{ .Files.Get "files/golden-refresh.sh" | sha256sum | trunc 16 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: golden-refresh
+              {{- $tag := required "goldenRefresh.tag es obligatorio (SHA de la imagen)" .Values.goldenRefresh.tag }}
+              {{- if eq $tag "latest" }}{{ fail "goldenRefresh.tag no puede ser latest" }}{{ end }}
+              image: {{ .Values.goldenRefresh.image }}:{{ $tag }}
+              command: ["/bin/sh", "/scripts/golden-refresh.sh"]
+              env:
+                - name: DOPPEL_ADMIN_DSN
+                  valueFrom:
+                    secretKeyRef: { name: preview-pg-app, key: uri }
+                - name: DOPPEL_SOURCE_DSN
+                  valueFrom:
+                    secretKeyRef: { name: golden-refresh-source, key: DOPPEL_SOURCE_DSN }
+                - name: DOPPEL_HMAC_KEY
+                  valueFrom:
+                    secretKeyRef: { name: doppel-hmac, key: DOPPEL_HMAC_KEY }
+                - name: DOPPEL_ANON_JOBS
+                  value: {{ .Values.goldenRefresh.jobs | quote }}
+                - name: PUSHGATEWAY_URL
+                  value: {{ .Values.goldenRefresh.pushgatewayUrl | quote }}
+                # pg_dump escribe ficheros temporales; el sistema de ficheros raíz es de solo lectura
+                - { name: TMPDIR, value: /tmp }
+                - { name: HOME, value: /tmp }
+              resources:
+                {{- toYaml .Values.goldenRefresh.resources | nindent 16 }}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+                seccompProfile: { type: RuntimeDefault }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: scripts
+              configMap: { name: golden-refresh }
+            - name: tmp
+              emptyDir: {}

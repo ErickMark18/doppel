@@ -12,6 +12,18 @@ spec:
     initdb:
       database: mercado
       owner: mercado
+  # Rol de solo lectura para golden-refresh (especificación §8.2). pg_read_all_data
+  # da SELECT en todas las tablas y secuencias, que es lo que necesitan pg_dump y
+  # doppel-anon; la contraseña viene del SealedSecret prod-reader.
+  managed:
+    roles:
+      - name: prod_reader
+        ensure: present
+        login: true
+        inRoles: [pg_read_all_data]
+        connectionLimit: 8
+        passwordSecret: { name: prod-reader }
+        comment: Solo lectura, para golden-refresh
   storage:
     storageClass: local-path
     size: 6Gi

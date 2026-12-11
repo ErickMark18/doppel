@@ -20,3 +20,19 @@ previewPg:
     max_wal_size: 2GB
     checkpoint_timeout: 15min
     wal_compression: "on"
+
+# Refresco diario de la golden (tarea 5.1, especificación §7.7)
+goldenRefresh:
+  # La imagen lleva la política del mismo commit en /policy/doppel.yaml (ADR-017).
+  # Tag = SHA del commit que la construyó; nunca latest.
+  image: ghcr.io/erickmark18/doppel/doppel-anon
+  tag: 64844f762f8056be2eb5adcf7ba09b7a98c99fa8
+  schedule: "0 3 * * *"
+  timeZone: Europe/Madrid
+  # Más hilos no acelera la copia (GIL, ADR-016) y multiplica conexiones
+  jobs: 1
+  pushgatewayUrl: http://prometheus-pushgateway.observability.svc:9091
+  # ~560–585 MiB con 1 GB en F4: crece con los valores distintos de los dominios
+  resources:
+    requests: { cpu: 500m, memory: 256Mi }
+    limits: { memory: 1Gi }
