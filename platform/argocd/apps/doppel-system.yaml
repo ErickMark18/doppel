@@ -1,0 +1,29 @@
+# Servicios compartidos de Doppel (F5): preview-pg y golden-refresh.
+# Como prod-sim, sale de este repositorio (platform/charts/doppel-system), así
+# que solo funciona en modo GitOps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: doppel-system
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ErickMark18/doppel.git
+    targetRevision: main
+    path: platform/charts/doppel-system
+    helm:
+      releaseName: doppel-system
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: doppel-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+    managedNamespaceMetadata:
+      labels:
+        doppel.dev/entorno: doppel-system
+    retry:
+      limit: 5
+      backoff: { duration: 20s, factor: 2, maxDuration: 3m }

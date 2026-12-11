@@ -1,0 +1,22 @@
+# Servicios compartidos de Doppel en el namespace doppel-system (F5).
+
+# PostgreSQL compartido de los previews (tarea 5.2, ADR-017): aloja la golden
+# (plantilla) y una BD pr_<N> por cada PR, clonada de ella.
+previewPg:
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  # local-path no limita el tamaño: es orientativo. Con T2 cada clon ocupa
+  # lo mismo que la golden (1 GB la real, 10 GB la de la DoD).
+  storageSize: 40Gi
+  # Ajustado a un portátil con 8 GB de RAM (6 GB para Docker), como prod-sim
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 448Mi }
+  parameters:
+    shared_buffers: 96MB
+    effective_cache_size: 256MB
+    maintenance_work_mem: 64MB
+    work_mem: 8MB
+    max_connections: "100"
+    max_wal_size: 2GB
+    checkpoint_timeout: 15min
+    wal_compression: "on"

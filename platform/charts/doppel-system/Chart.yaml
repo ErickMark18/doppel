@@ -1,0 +1,6 @@
+apiVersion: v2
+name: doppel-system
+description: Servicios compartidos de Doppel (preview-pg con la golden y las BDs de los PRs, golden-refresh)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

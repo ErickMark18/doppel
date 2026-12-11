@@ -127,6 +127,10 @@ validate: ## Valida los manifiestos (YAML + esquemas, incluidos CRDs de Argo CD)
 	  --set mercado.image.tag=validate --set mercado.ingress.host=pr-1.example | kubeconform -strict -summary -
 	helm template mercado platform/charts/mercado --set image.tag=validate --set database.existingSecret=validate \
 	  | kubeconform -strict -summary -
+	helm lint platform/charts/doppel-system
+	helm template doppel-system platform/charts/doppel-system -n doppel-system \
+	  | kubeconform -strict -summary -schema-location default \
+	    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -
 
 .PHONY: check-versions
 check-versions: ## Comprueba que versions.env y los manifiestos coinciden
@@ -137,6 +141,7 @@ check-versions: ## Comprueba que versions.env y los manifiestos coinciden
 	@grep -q "targetRevision: $(PUSHGATEWAY_CHART_VERSION)$$" platform/argocd/apps/pushgateway.yaml || { echo "✖ prometheus-pushgateway"; exit 1; }
 	@grep -q "image: $(PREVIEW_POSTGRES_IMAGE)$$" platform/charts/preview/values.yaml || { echo "✖ imagen de PostgreSQL de los previews"; exit 1; }
 	@grep -q "imageName: $(POSTGRES_IMAGE)$$" platform/envs/prod-sim/cluster.yaml || { echo "✖ imagen de PostgreSQL de prod-sim"; exit 1; }
+	@grep -q "image: $(POSTGRES_IMAGE)$$" platform/charts/doppel-system/values.yaml || { echo "✖ imagen de PostgreSQL de preview-pg"; exit 1; }
 	@for f in apps/mercado/Dockerfile tools/datagen/Dockerfile tools/preview-probe/Dockerfile tools/doppel-anon/Dockerfile; do \
 	  grep -q "FROM $(PYTHON_IMAGE) " $$f && grep -q "FROM $(UV_IMAGE) " $$f || { echo "✖ imágenes base de $$f"; exit 1; }; done
 	@echo "✔ Versiones coherentes"

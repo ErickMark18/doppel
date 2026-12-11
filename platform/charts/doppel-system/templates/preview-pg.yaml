@@ -1,0 +1,39 @@
+# preview-pg (tarea 5.2): PostgreSQL compartido de los previews, gestionado por
+# CloudNativePG (ADR-017).
+#
+# - La golden (BD «golden», plantilla sin conexiones) la crea golden-refresh.
+# - Cada PR tiene su BD pr_<N> y su rol pr_<N>_app, que crean y borran por SQL
+#   los hooks de Argo CD: cambian continuamente y no se declaran aquí.
+# - doppel_admin (CREATEDB, CREATEROLE, sin superusuario) es el único rol que usan
+#   golden-refresh, los hooks y el janitor (especificación §8.2). Es el dueño de
+#   la BD de mantenimiento «doppel» y CNPG genera su contraseña en el Secret
+#   preview-pg-app: no hay ninguna contraseña en git.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: preview-pg
+spec:
+  instances: 1
+  imageName: {{ .Values.previewPg.image }}
+  bootstrap:
+    initdb:
+      database: doppel
+      owner: doppel_admin
+  managed:
+    roles:
+      - name: doppel_admin
+        ensure: present
+        login: true
+        createdb: true
+        createrole: true
+        comment: Administra la golden y las BDs de los PRs (golden-refresh, hooks, janitor)
+  storage:
+    storageClass: local-path
+    size: {{ .Values.previewPg.storageSize }}
+  resources:
+    {{- toYaml .Values.previewPg.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- range $k, $v := .Values.previewPg.parameters }}
+      {{ $k }}: {{ $v | quote }}
+      {{- end }}

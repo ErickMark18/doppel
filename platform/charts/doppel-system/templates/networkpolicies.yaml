@@ -1,0 +1,26 @@
+# Quién puede llegar a preview-pg (especificación §8.1):
+#   - 5432 desde los namespaces de preview (pr-N) y desde los Jobs de este
+#     namespace (golden-refresh, hooks, janitor).
+#   - 8000 (gestor de instancia) desde el operador de CloudNativePG.
+# Cada PR solo puede abrir SU base de datos: eso lo garantizan los roles
+# (REVOKE CONNECT ... FROM PUBLIC), no la red.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: preview-pg-ingress
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: preview-pg }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { doppel.dev/preview: "true" }
+        - podSelector: {}
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - { protocol: TCP, port: 8000 }
