@@ -13,7 +13,7 @@
 | F0 · Preparación | ⏳ en curso (estado del arte, anteproyecto) |
 | F1 · Laboratorio local + GitOps | ✅ cerrada |
 | F2 · App de demo + «producción» simulada | ✅ cerrada |
-| **F3 · Previews por PR (sin datos de producción todavía)** | ✅ cerrada |
+| F3 · Previews por PR (sin datos de producción todavía) | ✅ cerrada |
 | **F4 · Motor de anonimización `doppel-anon`** | ✅ cerrada |
 | F5 – F9 | pendientes |
 
