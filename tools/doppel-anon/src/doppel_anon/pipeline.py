@@ -177,7 +177,21 @@ def _pasada_previa(
 ) -> None:
     """Lee los valores originales de los dominios que lo necesitan (unicidad y
     evitar originales), incluida la PII escrita en las columnas de texto libre."""
-    for grupo in anon.prepass_groups():
+    grupos = anon.prepass_groups()
+    # Cada columna de texto se recorre UNA vez para todos los tipos de PII
+    pii_texto: dict[tuple[str, str], dict[str, set[str]]] = {}
+    for tabla, col in sorted({(t, c) for g in grupos for t, c, _ in g.text_columns}):
+        if tabla not in tablas:
+            continue
+        por_tipo = pii_texto.setdefault((tabla, col), {})
+        consulta = sql.SQL("SELECT {c} FROM {t} WHERE {c} IS NOT NULL").format(
+            c=sql.Identifier(col), t=tablas[tabla].ident(schema)
+        )
+        with conn.cursor() as cur:
+            for (texto,) in cur.execute(consulta):
+                for entidad, valor in find_pii(texto):
+                    por_tipo.setdefault(entidad, set()).add(valor)
+    for grupo in grupos:
         valores: set[str] = set()
         for tabla, col in grupo.columns:
             if tabla not in tablas:
@@ -188,14 +202,7 @@ def _pasada_previa(
             with conn.cursor() as cur:
                 valores.update(v for (v,) in cur.execute(consulta))
         for tabla, col, entidad in grupo.text_columns:
-            if tabla not in tablas:
-                continue
-            consulta = sql.SQL("SELECT {c} FROM {t} WHERE {c} IS NOT NULL").format(
-                c=sql.Identifier(col), t=tablas[tabla].ident(schema)
-            )
-            with conn.cursor() as cur:
-                for (texto,) in cur.execute(consulta):
-                    valores.update(v for e, v in find_pii(texto) if e == entidad)
+            valores.update(pii_texto.get((tabla, col), {}).get(entidad, ()))
         n = anon.resolve_transform(grupo.transform, valores)
         report.unique_collisions[grupo.label] = n
         log.info("pasada previa de %s: %d valores, %d reintentos", grupo.label, len(valores), n)
