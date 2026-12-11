@@ -6,11 +6,12 @@ kind: Job
 metadata:
   name: datagen
   annotations:
-    # La plantilla de un Job es inmutable: si cambia la imagen, Argo CD lo recrea
-    argocd.argoproj.io/sync-options: Replace=true
-    # El diff en el servidor hace un dry-run del apply, que falla con el campo
-    # inmutable antes de llegar a usar Replace: para este recurso, diff en el cliente
-    argocd.argoproj.io/compare-options: ServerSideDiff=false
+    # Hook de Sync, no recurso normal: la plantilla de un Job es inmutable y el
+    # diff en el servidor de Argo CD falla en cuanto cambia la imagen (ni siquiera
+    # Replace=true llega a aplicarse). Los hooks no se comparan: se recrean en
+    # cada sincronización, y con --if-empty cada ejecución extra no hace nada.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 3
   template:
