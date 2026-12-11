@@ -51,8 +51,17 @@ urllib.request.urlopen(req, timeout=10).read()
 EOF
 }
 
+# Un Pod recién creado tarda unos segundos en entrar en las NetworkPolicies
+# (kube-router en k3s): hasta entonces las conexiones a preview-pg se pierden.
+for i in $(seq 1 30); do
+  pg_isready -q -d "$DOPPEL_ADMIN_DSN" -t 2 && break
+  [ "$i" -eq 30 ] && { log "preview-pg no responde"; exit 1; }
+  sleep 2
+done
+
 # Restos de una ejecución anterior interrumpida (el Pod murió a medias)
-for resto in $(sql -c "SELECT datname FROM pg_database WHERE datname ~ '^golden_[0-9]{8}_[0-9]{6}$'"); do
+restos=$(sql -c "SELECT datname FROM pg_database WHERE datname ~ '^golden_[0-9]{8}_[0-9]{6}$'")
+for resto in $restos; do
   log "borrando restos de una ejecución anterior: $resto"
   sql -c "DROP DATABASE \"$resto\" WITH (FORCE)"
 done
