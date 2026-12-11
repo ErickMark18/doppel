@@ -17,21 +17,48 @@ class PlanError(Exception):
     """La política no encaja con el esquema real de la base de datos."""
 
 
-class _Unico(Transform):
-    """Envuelve una transformación con las excepciones de unicidad resueltas."""
+class _Resuelto(Transform):
+    """Envuelve una transformación cuyas colisiones se resuelven antes de copiar:
+    unicidad (unique: true) y/o evitar valores originales (avoid_originals)."""
 
-    def __init__(self, interna: Transform) -> None:
+    def __init__(self, interna: Transform, unique: bool) -> None:
         super().__init__(interna.params, interna.domain, interna.seeder)
         self.interna = interna
+        self.unique = unique
         self.intentos: dict[str, int] = {}
+        self.avoid: set[str] = set()
         self.name = interna.name  # type: ignore[misc]
 
     def key(self, value: str) -> str:
         return self.interna.key(value)
 
     def generate(self, value: str, attempt: int = 0, row_key: str | None = None) -> str | None:
-        intento = self.intentos.get(value, 0) if attempt == 0 else attempt
-        return self.interna.generate(value, intento, row_key)
+        if attempt == 0:
+            attempt = self.intentos.get(value, 0)
+        nuevo = self.interna.generate(value, attempt, row_key)
+        # Valores que no estaban en la pasada previa (p. ej. un teléfono escrito
+        # en un ticket que no es de ningún cliente): se evita igualmente que el
+        # falso coincida con un original
+        while nuevo is not None and self.avoid and self.interna.key(nuevo) in self.avoid:
+            attempt += 1
+            nuevo = self.interna.generate(value, attempt, row_key)
+        return nuevo
+
+
+@dataclass
+class PrepassGroup:
+    """Una transformación que necesita leer valores originales antes de copiar."""
+
+    transform: _Resuelto
+    columns: list[tuple[str, str]] = field(default_factory=list)
+    #: Columnas de texto libre de las que extraer PII de este tipo (scrub.text)
+    text_columns: list[tuple[str, str, str]] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        partes = [f"{t}.{c}" for t, c in self.columns]
+        partes += [f"{t}.{c}[{e}]" for t, c, e in self.text_columns]
+        return ", ".join(partes) or self.transform.domain
 
 
 @dataclass
@@ -84,7 +111,7 @@ class Anonymizer:
             p = t.params
             assert isinstance(p, ScrubParams)
             t.replacers = {e: self.domain(p.domain_for(e)) for e in ENTIDADES}
-        return _Unico(t) if unico else t
+        return _Resuelto(t, unico) if (unico or tipo.avoid_originals) else t
 
     def domain(self, nombre: str) -> Transform:
         """Transformación compartida de un dominio (una sola instancia por dominio)."""
@@ -148,31 +175,56 @@ class Anonymizer:
 
     # ------------------------------------------------------------------ unicidad
 
-    def unique_groups(self) -> list[tuple[Transform, list[tuple[str, str]]]]:
-        """Transformaciones únicas y las columnas (tabla, columna) que las comparten.
+    def prepass_groups(self) -> list[PrepassGroup]:
+        """Transformaciones que necesitan una pasada previa por los valores originales.
 
-        Un dominio único se resuelve sobre la UNIÓN de los valores de todas sus
-        columnas: orders.customer_email debe dar el mismo falso que customers.email.
+        Un dominio se resuelve sobre la UNIÓN de los valores de todas sus
+        columnas (orders.customer_email da el mismo falso que customers.email)
+        y de la PII de ese tipo escrita en las columnas scrub.text.
         """
-        grupos: dict[int, tuple[Transform, list[tuple[str, str]]]] = {}
+        grupos: dict[int, PrepassGroup] = {}
         for tabla, t in self.policy.tables.items():
             for columna, regla in t.rules().items():
                 tr = self.column(tabla, columna, regla)
-                if isinstance(tr, _Unico):
-                    grupos.setdefault(id(tr), (tr, []))[1].append((tabla, columna))
+                if isinstance(tr, _Resuelto):
+                    grupos.setdefault(id(tr), PrepassGroup(tr)).columns.append((tabla, columna))
+                elif isinstance(tr, ScrubText):
+                    p = tr.params
+                    assert isinstance(p, ScrubParams)
+                    for entidad in p.entities:
+                        rep = tr.replacers[entidad]
+                        if isinstance(rep, _Resuelto):
+                            grupos.setdefault(id(rep), PrepassGroup(rep)).text_columns.append(
+                                (tabla, columna, entidad)
+                            )
         return list(grupos.values())
 
     def unique_targets(self) -> list[tuple[str, str]]:
-        return [c for _, cols in self.unique_groups() for c in cols]
+        return [c for g in self.prepass_groups() if g.transform.unique for c in g.columns]
 
     def resolve_transform(self, t: Transform, originals: Iterable[str]) -> int:
-        """Precalcula las colisiones de una transformación única. Devuelve cuántas."""
-        if not isinstance(t, _Unico):
-            raise PlanError(f"«{t.name}» no es única")
+        """Pasada previa de una transformación: colisiones y valores que evitar.
+        Rellena la caché con el valor falso de cada original. Devuelve los reintentos."""
+        if not isinstance(t, _Resuelto):
+            raise PlanError(f"«{t.name}» no necesita pasada previa")
         interna = t.interna
-        nuevos = resolve_unique(self.seeder, interna.domain, originals, interna.generate)
+        originales = set(originals)
+        if interna.avoid_originals:
+            t.avoid.update(interna.key(o) for o in originales)
+        salidas: dict[str, str | None] = {}
+        nuevos = resolve_unique(
+            self.seeder,
+            interna.domain,
+            originales,
+            interna.generate,
+            unique=t.unique,
+            avoid=t.avoid,
+            norm=interna.key,
+            outputs=salidas,
+        )
         t.intentos.update(nuevos)
         t._cache.clear()
+        t._cache.update(salidas)
         return len(nuevos)
 
     def resolve_unique(self, table: str, column: str, originals: Iterable[str]) -> int:

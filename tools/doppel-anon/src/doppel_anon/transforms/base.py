@@ -31,7 +31,10 @@ class Transform:
     uses_row_key: ClassVar[bool] = False
     #: Cachear valor → falso (§7.5); no compensa en texto libre ni con clave de fila
     cacheable: ClassVar[bool] = True
-    CACHE_SIZE: ClassVar[int] = 100_000
+    CACHE_SIZE: ClassVar[int] = 600_000
+    #: Identificador de alta entropía: su valor falso nunca puede ser un valor
+    #: real (el DNI falso de una persona no puede ser el DNI real de otra)
+    avoid_originals: ClassVar[bool] = False
 
     def __init__(self, params: BaseModel, domain: str, seeder: Seeder) -> None:
         self.params = params

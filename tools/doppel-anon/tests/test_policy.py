@@ -161,3 +161,27 @@ def test_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("DOPPEL_HMAC_KEY", "k" * 32)
     salida = r.invoke(app, ["sample", "-p", str(DOPPEL_YAML), "customers", "dni", "12345678Z"])
     assert salida.exit_code == 0 and "→" in salida.output
+
+
+def test_el_falso_nunca_es_un_valor_real(seeder: Seeder) -> None:
+    """El DNI falso de una persona no puede ser el DNI real de otra."""
+    politica = load_policy(DOPPEL_YAML)
+    falso = Anonymizer(politica, seeder).domain("dni")("12345678Z")
+    assert falso is not None
+    # Ahora la «producción» contiene también, como DNI real de otra persona, ese falso
+    anon = Anonymizer(politica, seeder)
+    assert anon.resolve_unique("customers", "dni", ["12345678Z", falso]) >= 1
+    nuevo = anon.domain("dni")("12345678Z")
+    assert nuevo not in {"12345678Z", falso}
+    # Un valor que no estaba en la pasada previa (p. ej. escrito en un ticket) tampoco
+    otro = Anonymizer(politica, seeder).domain("dni")("87654321X")
+    anon2 = Anonymizer(politica, seeder)
+    anon2.resolve_unique("customers", "dni", [otro or ""])
+    assert anon2.domain("dni")("87654321X") != otro
+
+
+def test_prepass_incluye_texto_libre(seeder: Seeder) -> None:
+    grupos = Anonymizer(load_policy(DOPPEL_YAML), seeder).prepass_groups()
+    telefono = next(g for g in grupos if ("customers", "phone") in g.columns)
+    assert ("support_tickets", "body", "phone") in telefono.text_columns
+    assert not telefono.transform.unique and telefono.transform.interna.avoid_originals

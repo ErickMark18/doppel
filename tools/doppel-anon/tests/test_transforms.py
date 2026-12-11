@@ -104,6 +104,8 @@ def test_nombres_conservan_forma(seeder: Seeder) -> None:
 
 def test_digits(seeder: Seeder) -> None:
     assert re.fullmatch(r"\d{4}", crear(seeder, "fake.digits", n=4)("1234") or "")
+    calle = crear(seeder, "fake.street")("Calle Mayor 1") or ""
+    assert re.fullmatch(r"\w[\w ]+ \d+(, \dº| Puerta \d)?", calle), calle
     assert re.fullmatch(r"\d\d-\d\d", crear(seeder, "fake.digits")("12-34") or "")
 
 

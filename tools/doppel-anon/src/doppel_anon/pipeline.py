@@ -26,6 +26,7 @@ from doppel_anon import db
 from doppel_anon.determinism import Seeder
 from doppel_anon.plan import Anonymizer, PlanError, TablePlan
 from doppel_anon.policy import Policy
+from doppel_anon.transforms.scrub import find_pii
 
 log = logging.getLogger("doppel_anon")
 
@@ -47,6 +48,7 @@ class TableReport:
 class RunReport:
     tables: list[TableReport] = field(default_factory=list)
     phases: dict[str, float] = field(default_factory=dict)
+    #: Reintentos de la pasada previa por grupo (colisiones + valores reales evitados)
     unique_collisions: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     jobs: int = 1
@@ -166,16 +168,18 @@ def copy_table(
     )
 
 
-def _resolver_unicos(
+def _pasada_previa(
     anon: Anonymizer,
     conn: psycopg.Connection,
     tablas: dict[str, db.Table],
     schema: str,
     report: RunReport,
 ) -> None:
-    for transform, columnas in anon.unique_groups():
+    """Lee los valores originales de los dominios que lo necesitan (unicidad y
+    evitar originales), incluida la PII escrita en las columnas de texto libre."""
+    for grupo in anon.prepass_groups():
         valores: set[str] = set()
-        for tabla, col in columnas:
+        for tabla, col in grupo.columns:
             if tabla not in tablas:
                 continue
             consulta = sql.SQL("SELECT DISTINCT {c}::text FROM {t} WHERE {c} IS NOT NULL").format(
@@ -183,10 +187,18 @@ def _resolver_unicos(
             )
             with conn.cursor() as cur:
                 valores.update(v for (v,) in cur.execute(consulta))
-        n = anon.resolve_transform(transform, valores)
-        nombre = ", ".join(f"{t}.{c}" for t, c in columnas)
-        report.unique_collisions[nombre] = n
-        log.info("unicidad de %s: %d valores, %d colisiones resueltas", nombre, len(valores), n)
+        for tabla, col, entidad in grupo.text_columns:
+            if tabla not in tablas:
+                continue
+            consulta = sql.SQL("SELECT {c} FROM {t} WHERE {c} IS NOT NULL").format(
+                c=sql.Identifier(col), t=tablas[tabla].ident(schema)
+            )
+            with conn.cursor() as cur:
+                for (texto,) in cur.execute(consulta):
+                    valores.update(v for e, v in find_pii(texto) if e == entidad)
+        n = anon.resolve_transform(grupo.transform, valores)
+        report.unique_collisions[grupo.label] = n
+        log.info("pasada previa de %s: %d valores, %d reintentos", grupo.label, len(valores), n)
 
 
 def _copiar_secuencias(src: psycopg.Connection, target: str, schema: str) -> int:
@@ -246,8 +258,8 @@ def run(
         fase("pre_data", t0)
 
         t0 = time.perf_counter()
-        _resolver_unicos(anon, src, tablas, schema, report)
-        fase("unique", t0)
+        _pasada_previa(anon, src, tablas, schema, report)
+        fase("prepass", t0)
 
         t0 = time.perf_counter()
         nombres = sorted(only or planes, key=lambda n: tablas[n].bytes, reverse=True)

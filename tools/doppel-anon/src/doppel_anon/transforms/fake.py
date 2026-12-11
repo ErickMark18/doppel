@@ -93,6 +93,7 @@ class FakeEmail(Transform):
 
     name = "fake.email"
     supports_unique = True
+    avoid_originals = True
 
     def key(self, value: str) -> str:
         return value.strip().casefold()
@@ -123,6 +124,7 @@ class FakeDni(Transform):
 
     name = "fake.dni"
     supports_unique = True
+    avoid_originals = True
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -153,6 +155,7 @@ class FakePhoneEs(Transform):
 
     name = "fake.phone_es"
     supports_unique = True
+    avoid_originals = True
 
     def key(self, value: str) -> str:
         return spanish.telefono_nacional(value) or re.sub(r"\D", "", value)
@@ -172,6 +175,7 @@ class FakeIbanEs(Transform):
 
     name = "fake.iban_es"
     supports_unique = True
+    avoid_originals = True
 
     def key(self, value: str) -> str:
         return spanish.compact(value)
@@ -193,6 +197,7 @@ class FakeCard(Transform):
 
     name = "fake.card"
     supports_unique = True
+    avoid_originals = True
 
     def key(self, value: str) -> str:
         return re.sub(r"\D", "", value)
@@ -227,19 +232,28 @@ class FakeDigits(Transform):
 
 
 class FakeStreet(Transform):
-    """Dirección postal falsa (calle y número) con Faker es_ES sembrado."""
+    """Dirección postal falsa con las listas es_ES de Faker («Calle de Lucía
+    Navarro 12»). Generador propio: volver a sembrar Faker en cada fila era 10
+    veces más lento."""
 
     name = "fake.street"
-
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
-        self._faker = Faker("es_ES")
 
     def key(self, value: str) -> str:
         return " ".join(value.split()).casefold()
 
     def generate(self, value: str, attempt: int = 0, row_key: str | None = None) -> str | None:
-        self._faker.seed_instance(
-            self.seeder.integer(self.domain, self.key(value), *self._rng_extra(attempt))
+        mujeres, hombres, apellidos = _listas()
+        rng = self.seeder.rng(self.domain, self.key(value), *self._rng_extra(attempt))
+        prefijo = rng.choice(_prefijos_calle())
+        nombre = rng.choice(rng.choice((mujeres, hombres))).split()[0]
+        de = "de " if rng.random() < 0.5 else ""
+        numero = rng.choice((rng.randrange(1, 10), rng.randrange(1, 100), rng.randrange(1, 400)))
+        extra = rng.choice(
+            ("", "", "", f", {rng.randrange(1, 9)}º", f" Puerta {rng.randrange(1, 9)}")
         )
-        return str(self._faker.street_address())
+        return f"{prefijo} {de}{nombre} {rng.choice(apellidos)} {numero}{extra}"
+
+
+@cache
+def _prefijos_calle() -> tuple[str, ...]:
+    return tuple(Faker("es_ES").provider("faker.providers.address").street_prefixes)

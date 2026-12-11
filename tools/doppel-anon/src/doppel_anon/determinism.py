@@ -16,7 +16,7 @@ import hashlib
 import hmac
 import os
 import random
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Set
 from functools import lru_cache
 
 MIN_KEY_BYTES = 16
@@ -109,33 +109,57 @@ def resolve_unique(
     domain: str,
     keys: Iterable[str],
     generate: Callable[[str, int], str | None],
+    *,
+    unique: bool = True,
+    avoid: Set[str] = frozenset(),
+    norm: Callable[[str], str] = lambda v: v,
+    outputs: dict[str, str | None] | None = None,
 ) -> dict[str, int]:
-    """Resuelve colisiones de una transformación que debe ser única.
+    """Resuelve las colisiones de una transformación antes de copiar los datos.
 
-    `generate(clave, intento)` es determinista. Si dos claves distintas producen
-    el mismo valor falso, la primera en el orden de su HMAC (no en el orden de
-    lectura) se lo queda y las demás reintentan con intento = 1, 2… Así el
-    resultado no depende del orden de las filas ni del paralelismo.
+    `generate(original, intento)` es determinista. Se reintenta (intento = 1,
+    2…) el valor falso de un original cuando:
 
-    Las claves son los valores ORIGINALES tal cual (no normalizados): si dos
-    originales que solo difieren en mayúsculas conviven en una columna UNIQUE,
-    también tienen que dar valores falsos distintos.
+    - `unique` y otro original produce el mismo valor falso: el primero en el
+      orden de su HMAC (no en el orden de lectura) se lo queda. Así el
+      resultado no depende del orden de las filas ni del paralelismo;
+    - el valor falso coincide con un valor ORIGINAL (`avoid`): el DNI falso de
+      una persona no puede ser el DNI real de otra. Lo detectó verify.
 
-    Devuelve solo las excepciones: {clave: intento} de las que colisionaron.
+    Las comparaciones se hacen sobre `norm(valor)` (sin espacios, mayúsculas…).
+    Las claves son los valores originales tal cual: si dos originales que solo
+    difieren en mayúsculas conviven en una columna UNIQUE, también tienen que
+    dar valores falsos distintos.
+
+    Devuelve las excepciones {original: intento}. Si se pasa `outputs`, lo
+    rellena con el valor falso definitivo de cada original (para la caché).
     """
     candidatos: dict[str | None, list[str]] = {}
     for clave in set(keys):
-        candidatos.setdefault(generate(clave, 0), []).append(clave)
+        falso = generate(clave, 0)
+        candidatos.setdefault(None if falso is None else norm(falso), []).append(clave)
+        if outputs is not None:
+            outputs[clave] = falso
     usados = set(candidatos)
     excepciones: dict[str, int] = {}
-    for grupo in candidatos.values():
-        if len(grupo) < 2:
+    for falso_norm, grupo in candidatos.items():
+        if falso_norm is not None and falso_norm in avoid:
+            reintentar = grupo
+        elif unique and len(grupo) > 1:
+            grupo.sort(key=lambda c: seeder.digest(domain, c))
+            reintentar = grupo[1:]
+        else:
             continue
-        grupo.sort(key=lambda c: seeder.digest(domain, c))
-        for clave in grupo[1:]:
+        for clave in reintentar:
             intento = 1
-            while (nuevo := generate(clave, intento)) in usados:
+            while True:
+                nuevo = generate(clave, intento)
+                n = None if nuevo is None else norm(nuevo)
+                if n not in avoid and not (unique and n in usados):
+                    break
                 intento += 1
-            usados.add(nuevo)
+            usados.add(n)
             excepciones[clave] = intento
+            if outputs is not None:
+                outputs[clave] = nuevo
     return excepciones

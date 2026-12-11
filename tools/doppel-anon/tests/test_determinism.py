@@ -55,3 +55,12 @@ def test_resolve_unique_independiente_del_orden(seeder: Seeder) -> None:
     assert a == b
     salida = {c: gen(c, a.get(c, 0)) for c in claves}
     assert len(set(salida.values())) == len(claves)
+
+
+def test_resolve_evita_originales(seeder: Seeder) -> None:
+    def gen(clave: str, intento: int) -> str:
+        return f"{clave}-{intento}"
+
+    salidas: dict[str, str | None] = {}
+    exc = resolve_unique(seeder, "d", ["a", "b"], gen, unique=False, avoid={"a-0"}, outputs=salidas)
+    assert exc == {"a": 1} and salidas == {"a": "a-1", "b": "b-0"}

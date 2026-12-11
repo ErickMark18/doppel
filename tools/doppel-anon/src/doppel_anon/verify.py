@@ -14,7 +14,8 @@ transformación se comprueba de la forma que tiene sentido para ella:
 - text:   scrub.text: (a) la PII que se detecta en el texto original de una fila
           no aparece en el texto destino de esa fila; (b) ningún valor original de
           las columnas de los dominios (emails, teléfonos, DNI, IBAN de clientes)
-          aparece como subcadena en la columna destino.
+          aparece en ninguna fila de la columna destino, aunque esté escrito con
+          otro formato (mayúsculas, espacios, prefijo +34).
 - counts: mismo número de filas en cada tabla.
 - fks:    las claves ajenas del origen existen en el destino y están validadas.
 """
@@ -27,9 +28,9 @@ from typing import Literal
 import psycopg
 from psycopg import sql
 
-from doppel_anon import db
+from doppel_anon import db, spanish
 from doppel_anon.policy import Policy
-from doppel_anon.transforms.scrub import ENTIDADES, ScrubParams, find_pii
+from doppel_anon.transforms.scrub import ENTIDADES, PATRON, ScrubParams, find_pii
 
 LEAK = {"hash", "fake.email", "fake.dni", "fake.phone_es", "fake.iban_es", "fake.card"}
 ROW = {"fake.first_name", "fake.last_name", "fake.street", "fake.digits", "constant", "null"}
@@ -216,7 +217,10 @@ def _check_text(
             "PII del texto original que sigue en el texto destino de la misma fila",
         )
     )
-    # (b) valores de las columnas de los dominios como subcadena
+    # (b) valores originales de las columnas de los dominios dentro del texto.
+    # Se recorre el texto destino UNA vez: se extraen los candidatos con el
+    # patrón de scrub.text (sin exigir dígito de control), se normalizan y se
+    # buscan en un conjunto. Con LIKE ANY costaba O(valores × filas).
     dominios = {params.domain_for(e) for e in ENTIDADES if e in params.entities}
     originales: set[str] = set()
     for nombre_t, t in policy.tables.items():
@@ -225,29 +229,38 @@ def _check_text(
         for c, regla in t.rules().items():
             if regla.domain in dominios:
                 originales.update(
-                    v for _, v in _muestra(src, tablas[nombre_t], c, n, schema, con_pk=False)
+                    _normalizar(v)
+                    for _, v in _muestra(src, tablas[nombre_t], c, n, schema, con_pk=False)
                 )
     if originales:
-        fugas = 0
-        for lote in _lotes(sorted(originales)):
-            patrones = ["%" + re.sub(r"([%_\\])", r"\\\1", v) + "%" for v in lote]
-            consulta = sql.SQL("SELECT count(*) FROM {t} WHERE {c} LIKE ANY(%s)").format(
-                t=tabla.ident(schema), c=sql.Identifier(col)
-            )
-            fila = dst.execute(consulta, (patrones,)).fetchone()
-            fugas += fila[0] if fila else 0
+        filas = fugas = 0
+        consulta = sql.SQL("SELECT {c} FROM {t} WHERE {c} IS NOT NULL").format(
+            t=tabla.ident(schema), c=sql.Identifier(col)
+        )
+        with dst.cursor(name="doppel_verify_text") as cur:
+            cur.itersize = 5000
+            for (texto,) in cur.execute(consulta):
+                filas += 1
+                fugas += any(_normalizar(m.group()) in originales for m in PATRON.finditer(texto))
         checks.append(
             Check(
                 "text",
                 f"{tabla.name}.{col}",
                 fugas == 0,
-                len(originales),
+                filas,
                 fugas,
-                f"filas que contienen valores originales de los dominios "
-                f"{', '.join(sorted(dominios))}",
+                f"filas con alguno de {len(originales)} valores originales de los "
+                f"dominios {', '.join(sorted(dominios))}",
             )
         )
     return checks
+
+
+def _normalizar(valor: str) -> str:
+    """Forma canónica para comparar PII escrita con formatos distintos."""
+    if "@" in valor:
+        return valor.strip().casefold()
+    return spanish.telefono_nacional(valor) or spanish.compact(valor)
 
 
 def _check_counts(
