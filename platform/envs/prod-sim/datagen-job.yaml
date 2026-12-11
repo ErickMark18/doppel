@@ -8,6 +8,9 @@ metadata:
   annotations:
     # La plantilla de un Job es inmutable: si cambia la imagen, Argo CD lo recrea
     argocd.argoproj.io/sync-options: Replace=true
+    # El diff en el servidor hace un dry-run del apply, que falla con el campo
+    # inmutable antes de llegar a usar Replace: para este recurso, diff en el cliente
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
 spec:
   backoffLimit: 3
   template:
